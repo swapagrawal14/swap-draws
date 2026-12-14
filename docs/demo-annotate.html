@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SwapDraws · annotate + captions demo</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="../assets/fonts/fonts.css">
+<style>
+  body { margin: 0; background: #1d2129; color: #e8eaed; font: 14px "DM Sans", sans-serif; }
+  header { padding: 12px 20px; display: flex; gap: 16px; align-items: center; }
+  header b { font-size: 16px; }
+  .row { display: flex; gap: 20px; padding: 0 20px 20px; align-items: flex-start; flex-wrap: wrap; }
+  canvas { background: #fff; border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.4); }
+  #c169 { width: 960px; height: 540px; }
+  #c916 { width: 304px; height: 540px; }
+  input[type=range] { width: 360px; }
+  select, button { font: inherit; }
+</style>
+</head>
+<body>
+<header>
+  <b>SwapDraws · annotate + captions</b>
+  <button id="play">Pause</button>
+  <input id="scrub" type="range" min="0" max="12" step="0.01" value="0">
+  <span id="tlabel">0.00s</span>
+  <label>Caption preset
+    <select id="preset"><option>classic</option><option>bold</option><option>pill</option><option>marker</option><option>minimal</option></select>
+  </label>
+</header>
+<div class="row">
+  <canvas id="c169" width="1280" height="720"></canvas>
+  <canvas id="c916" width="405" height="720"></canvas>
+</div>
+
+<script src="../js/util.js"></script>
+<script src="../js/annotate.js"></script>
+<script src="../js/captions.js"></script>
+<script>
+(function () {
+  const A = SD.annotate, C = SD.captions;
+  const DUR = 12;
+
+  /* fake "content" on the whiteboard (plain text + boxes, just to annotate) */
+  const items169 = [
+    { text: 'Layers of a Tooth', x: 640, y: 92, size: 58, font: '"Patrick Hand"', align: 'center', color: '#222831' },
+    { label: 'Enamel', box: { x: 120, y: 230, w: 260, h: 110 } },
+    { label: 'Dentin', box: { x: 510, y: 230, w: 260, h: 110 } },
+    { label: 'Pulp', box: { x: 900, y: 230, w: 260, h: 110 } },
+    { text: 'hardest tissue in the body', x: 120, y: 420, size: 34, font: '"Kalam"', align: 'left', color: '#393e46' },
+    { text: '3 layers', x: 1150, y: 560, size: 40, font: '"Kalam"', align: 'center', color: '#222831' },
+    { text: 'nerves + blood vessels', x: 900, y: 420, size: 32, font: '"Kalam"', align: 'left', color: '#393e46' },
+  ];
+  const specs169 = [
+    { at: 0.4, dur: 0.9, spec: { kind: 'underline', box: { x: 420, y: 52, w: 440, h: 60 }, style: 'straight', width: 7, seed: 3 } },
+    { at: 1.4, dur: 1.1, spec: { kind: 'ring', box: items169[1].box, width: 7, seed: 11 } },
+    { at: 2.7, dur: 0.9, spec: { kind: 'highlight', box: { x: 116, y: 398, w: 392, h: 44 }, seed: 5 } },
+    { at: 3.7, dur: 1.0, spec: { kind: 'arrow', from: [410, 300], to: [500, 300], curve: 0.35, width: 6, seed: 7 } },
+    { at: 4.8, dur: 1.0, spec: { kind: 'box', box: items169[2].box, width: 6, seed: 9, color: '#1B6CA8' } },
+    { at: 5.9, dur: 0.6, spec: { kind: 'tick', x: 1210, y: 250, size: 64, width: 8, seed: 2, color: '#2A9D3F' } },
+    { at: 6.6, dur: 0.6, spec: { kind: 'cross', x: 1210, y: 320, size: 44, width: 7, seed: 4 } },
+    { at: 7.3, dur: 0.9, spec: { kind: 'underline', x1: 900, x2: 1215, y: 446, style: 'squiggle', width: 5, seed: 6 } },
+    { at: 8.3, dur: 0.9, spec: { kind: 'bracket', box: { x: 120, y: 230, w: 1040, h: 110 }, side: 'bottom', width: 6, seed: 8, depth: 34, gap: 128 } },
+    { at: 9.3, dur: 1.2, spec: { kind: 'arrow', from: [1120, 520], to: [1000, 452], curve: 0.4, width: 7, seed: 13 } },
+    { at: 10.6, dur: 0.6, spec: { kind: 'underline', x1: 1076, x2: 1226, y: 578, style: 'double', width: 5, seed: 21 } },
+  ];
+
+  const items916 = [
+    { text: 'Brush 2 min', x: 202, y: 120, size: 44, font: '"Patrick Hand"', align: 'center', color: '#222831' },
+    { label: 'Fluoride', box: { x: 72, y: 220, w: 260, h: 100 } },
+    { text: 'twice a day', x: 202, y: 400, size: 34, font: '"Kalam"', align: 'center', color: '#393e46' },
+  ];
+  const specs916 = [
+    { at: 0.5, dur: 0.8, spec: { kind: 'highlight', box: { x: 104, y: 94, w: 198, h: 46 }, seed: 31 } },
+    { at: 1.5, dur: 1.1, spec: { kind: 'ring', box: items916[1].box, width: 6, seed: 32 } },
+    { at: 2.8, dur: 0.8, spec: { kind: 'underline', x1: 118, x2: 288, y: 424, style: 'squiggle', width: 5, seed: 33 } },
+    { at: 3.8, dur: 1.0, spec: { kind: 'arrow', from: [70, 560], to: [150, 430], curve: 0.4, width: 6, seed: 34 } },
+    { at: 5.0, dur: 0.6, spec: { kind: 'tick', x: 320, y: 400, size: 46, width: 7, seed: 35, color: '#2A9D3F' } },
+  ];
+  const built = (list) => list.map((a) => ({ ...a, strokes: A.build(a.spec) }));
+  const plan169 = built(specs169), plan916 = built(specs916);
+
+  /* fake word timeline */
+  const script = 'Every tooth has three layers. Enamel is the hardest tissue in your body, dentin sits right under it, and the pulp carries nerves and blood vessels. So brush for two minutes, twice a day!';
+  const words = []; let tt = 0.3;
+  script.split(' ').forEach((w) => { const d = 0.16 + w.length * 0.045; words.push({ word: w, start: +tt.toFixed(3), end: +(tt + d).toFixed(3) }); tt += d + (/[.,!]$/.test(w) ? 0.28 : 0.06); });
+  const cap169 = C.create(words), cap916 = C.create(words);
+
+  function drawBoard(ctx, W, H, items) {
+    ctx.fillStyle = '#FBFAF6'; ctx.fillRect(0, 0, W, H);
+    for (const it of items) {
+      if (it.box) {
+        const b = it.box;
+        ctx.fillStyle = '#EEF1F6'; ctx.strokeStyle = '#2b2f36'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 14); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#222831'; ctx.font = '700 40px "Patrick Hand", sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(it.label, b.x + b.w / 2, b.y + b.h / 2 + 2);
+      } else {
+        ctx.fillStyle = it.color; ctx.font = `700 ${it.size}px ${it.font}, sans-serif`;
+        ctx.textAlign = it.align; ctx.textBaseline = 'alphabetic';
+        ctx.fillText(it.text, it.x, it.y);
+      }
+    }
+  }
+  function drawAnn(ctx, plan, t) {
+    let head = null;
+    for (const a of plan) {
+      if (t < a.at) continue;
+      const p = Math.min(1, (t - a.at) / a.dur);
+      const ease = p < 1 ? 1 - Math.pow(1 - p, 1.6) : 1;
+      const h = A.paint(ctx, a.strokes, ease * a.strokes.totalLen);
+      if (h) head = h;
+    }
+    if (head) { // simple marker nib in place of the hand image
+      ctx.save(); ctx.translate(head.x, head.y); ctx.rotate(-0.6);
+      ctx.fillStyle = '#2b2f36'; ctx.fillRect(4, -7, 70, 14);
+      ctx.fillStyle = '#D7263D'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(6, -6); ctx.lineTo(6, 6); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  const c1 = document.getElementById('c169').getContext('2d');
+  const c2 = document.getElementById('c916').getContext('2d');
+  const presetSel = document.getElementById('preset');
+  function renderAt(t, preset) {
+    preset = preset || presetSel.value;
+    drawBoard(c1, 1280, 720, items169); drawAnn(c1, plan169, t); cap169.draw(c1, t, 1280, 720, preset);
+    drawBoard(c2, 405, 720, items916); drawAnn(c2, plan916, t); cap916.draw(c2, t, 405, 720, { preset, safeMargin: 0.16 });
+    document.getElementById('tlabel').textContent = t.toFixed(2) + 's';
+  }
+  window.renderAt = renderAt;
+  window.demoInfo = { words, chunks169: cap169.chunks(1280, 720).length, chunks916: cap916.chunks(405, 720).length };
+
+  const qs = new URLSearchParams(location.search);
+  let playing = !qs.has('t'), t0 = performance.now(), cur = +(qs.get('t') || 0);
+  if (qs.get('preset')) presetSel.value = qs.get('preset');
+  const scrub = document.getElementById('scrub');
+  document.getElementById('play').onclick = (e) => { playing = !playing; e.target.textContent = playing ? 'Pause' : 'Play'; t0 = performance.now() - cur * 1000; };
+  scrub.oninput = () => { playing = false; cur = +scrub.value; renderAt(cur); };
+  presetSel.onchange = () => renderAt(cur);
+  function loop() {
+    if (playing) { cur = ((performance.now() - t0) / 1000) % DUR; scrub.value = cur; renderAt(cur); }
+    requestAnimationFrame(loop);
+  }
+  Promise.all(['700 40px "Patrick Hand"','400 40px "Patrick Hand"','700 30px Kalam','700 30px "DM Sans"','500 30px "DM Sans"','900 30px Nunito','400 30px "Permanent Marker"'].map((f) => document.fonts.load(f).catch(() => {}))).then(() => document.fonts.ready).then(() => { renderAt(cur); window.demoReady = true; loop(); });
+})();
+</script>
+</body>
+</html>
