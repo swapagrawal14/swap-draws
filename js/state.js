@@ -267,6 +267,7 @@
         if (p.voiceover && p.voiceover.assetId) audioIds.add(p.voiceover.assetId);
         await Promise.all([...assetIds].map((a) => SD.assets.getImage(a).catch(() => null)));
         await Promise.all([...audioIds].map((a) => SD.assets.loadAudioRec(a).catch(() => null)));
+        await SD.engine.preloadTextures(p);
       } catch (e) { console.warn(e); }
       await this.afterLoad('open');
       localStorage.setItem(LS_AUTOSAVE, id);
@@ -416,6 +417,7 @@
         }
       }
       S.project = S._hydrate(p);
+      try { await SD.engine.preloadTextures(p); } catch (e) { /* textures load lazily */ }
       S._undo = []; S._redo = []; S.editTime = 0; S.selection = new Set();
       await S.afterLoad('import');
       saveNow();

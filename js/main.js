@@ -22,6 +22,7 @@
     bindProjectsModal();
 
     // preload art + fonts
+    if (SD.presets && SD.presets.registerExtraHands) SD.presets.registerExtraHands(); // photographic hands (v2)
     SD.assets.preloadHands();
     await SD.assets.ensureFontsLoaded();
 

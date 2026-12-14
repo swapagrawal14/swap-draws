@@ -25,7 +25,8 @@
     return [layer.type, layer._cv || 0, layer.w, layer.h, layer.type === 'text' ? JSON.stringify(layer.text) : '',
       layer.type === 'shape' ? JSON.stringify([layer.shape.shapeId, layer.shape.sw, layer.shape.stroke, layer.shape.fill]) : '',
       layer.type === 'icon' ? JSON.stringify([layer.icon.iconId, layer.icon.color, layer.icon.sw]) : '',
-      layer.type === 'image' && layer.image && layer.image.bgKey ? 'key' : ''].join('|');
+      layer.type === 'image' && layer.image && layer.image.bgKey ? 'key' : '',
+      layer.type === 'annotate' ? JSON.stringify(layer.annotate) : ''].join('|');
   }
 
   function layerContent(project, layer) {
@@ -65,8 +66,27 @@
       SD.tools.renderShape(ctx, layer);
     } else if (layer.type === 'icon') {
       SD.tools.renderIcon(ctx, layer);
+    } else if (layer.type === 'annotate' && SD.annotate) {
+      SD.annotate.paint(ctx, annotateStrokes(layer));
     }
     return c;
+  }
+
+  /** v2 marker annotation (arrow/ring/underline/highlight/tick/cross/bracket/box): spec in layer-local px */
+  function annotateStrokes(layer) {
+    const k = JSON.stringify(layer.annotate) + '|' + layer.w + '|' + layer.h;
+    if (layer._annStrokes && layer._annKey === k) return layer._annStrokes;
+    const sp = layer.annotate || {};
+    // spec is authored for the layer's original size; rescale if the layer was resized in the editor
+    const sx = sp._w ? layer.w / sp._w : 1, sy = sp._h ? layer.h / sp._h : 1;
+    let st = SD.annotate.build(sp);
+    if (sp._ox || sp._oy) st = SD.annotate.translate(st, -(sp._ox || 0), -(sp._oy || 0));
+    if (sx !== 1 || sy !== 1) {
+      st = st.map((q) => { const pts = new Float32Array(q.pts.length); for (let i = 0; i < pts.length; i += 2) { pts[i] = q.pts[i] * sx; pts[i + 1] = q.pts[i + 1] * sy; } return { ...q, pts }; });
+      let tot = 0; for (const q of st) { const cum = cumOf(q.pts); q.cum = cum; q.len = cum[cum.length - 1] || 0; q.start = tot; tot += q.len; } st.totalLen = tot;
+    }
+    layer._annStrokes = st; layer._annKey = k;
+    return st;
   }
 
   function placeholder(ctx, w, h) {
@@ -169,6 +189,11 @@
       return plan;
     }
 
+    if (layer.type === 'annotate' && SD.annotate) {
+      const st = annotateStrokes(layer);
+      plan.strokes = st; plan.totalLen = st.totalLen || 0; plan.annotate = true;
+      return plan;
+    }
     if (layer.type === 'drawing') {
       // replay the user's own strokes with their colors & widths
       let total = 0;
@@ -453,6 +478,11 @@
 
     draw(layer, plan, p, ctx) {
       const a = layer.anim;
+      if (plan.annotate) {
+        const dist = U.clamp(p, 0, 1) * plan.totalLen;
+        SD.annotate.paint(ctx, plan.strokes, dist);
+        return p < 1 ? { head: headAt(plan, dist) } : {};
+      }
       const hasAccent = layer.type === 'text' && plan.accentStrokes && plan.accentStrokes.length;
       const reveal = a.fillReveal;
       const accentP = hasAccent ? ACCENT_PORTION : 0;
@@ -733,36 +763,75 @@
   function evalCamera(project, scene, t) {
     const cam = scene.camera;
     const neutral = { x: 0.5, y: 0.5, zoom: 1 };
-    if (!cam || !cam.enabled || !cam.keys || !cam.keys.length) return neutral;
-    const keys = cam.keys.slice().sort((a, b) => a.t - b.t);
-    if (t <= keys[0].t) return { x: keys[0].x, y: keys[0].y, zoom: keys[0].zoom };
-    const last = keys[keys.length - 1];
-    if (t >= last.t) return { x: last.x, y: last.y, zoom: last.zoom };
-    for (let i = 0; i < keys.length - 1; i++) {
-      const k0 = keys[i], k1 = keys[i + 1];
-      if (t >= k0.t && t <= k1.t) {
-        const p = U.smoothstep((t - k0.t) / Math.max(0.001, k1.t - k0.t));
-        return { x: U.lerp(k0.x, k1.x, p), y: U.lerp(k0.y, k1.y, p), zoom: U.lerp(k0.zoom, k1.zoom, p) };
+    let out = neutral;
+    if (cam && cam.enabled && cam.keys && cam.keys.length) {
+      const keys = cam._sorted && cam._sortedSrc === cam.keys ? cam._sorted : (cam._sortedSrc = cam.keys, cam._sorted = cam.keys.slice().sort((a, b) => a.t - b.t));
+      const last = keys[keys.length - 1];
+      if (t <= keys[0].t) out = { x: keys[0].x, y: keys[0].y, zoom: keys[0].zoom };
+      else if (t >= last.t) out = { x: last.x, y: last.y, zoom: last.zoom };
+      else for (let i = 0; i < keys.length - 1; i++) {
+        const k0 = keys[i], k1 = keys[i + 1];
+        if (t >= k0.t && t <= k1.t) {
+          const p = U.applyEase('easeInOut', (t - k0.t) / Math.max(0.001, k1.t - k0.t));
+          out = { x: U.lerp(k0.x, k1.x, p), y: U.lerp(k0.y, k1.y, p), zoom: U.lerp(k0.zoom, k1.zoom, p) };
+          break;
+        }
       }
     }
-    return neutral;
+    if (cam && cam.drift) { // v2: gentle hand-held drift so the board never sits dead still
+      const amp = typeof cam.drift === 'number' ? cam.drift : 1;
+      out = { x: out.x + 0.0025 * amp * Math.sin(t * 0.37 + 1.3), y: out.y + 0.002 * amp * Math.sin(t * 0.29), zoom: out.zoom * (1 + 0.006 * amp * (0.5 + 0.5 * Math.sin(t * 0.21 - 1.57))) };
+    }
+    if (cam && (cam.drift || cam.auto) && out.zoom >= 1) { // keep the view on the board (no empty edges)
+      const h = 0.5 / out.zoom;
+      out.x = U.clamp(out.x, h, 1 - h); out.y = U.clamp(out.y, h, 1 - h);
+    }
+    return out;
   }
 
-  /* auto-generate camera keys from layers: focus each layer while it draws, zoom out at end */
-  function autoCamera(project, scene) {
-    const keys = [];
+  /* v2 auto camera: eased push-ins to each drawing beat (annotations keep the camera on what they mark),
+     never a punch-in at t=0, slow push during long static holds, and back to wide for the scene's end. */
+  function autoCamera(project, scene, opts = {}) {
     const cw = project.canvas.width, ch = project.canvas.height;
-    const layers = scene.layers.filter((l) => l.visible !== false && l.type !== 'audio');
+    const maxZ = opts.maxZoom || 1.45;
+    const layers = scene.layers.filter((l) => l.visible !== false && l.type !== 'audio').slice().sort((a, b) => a.start - b.start);
+    const keys = [{ t: 0, x: 0.5, y: 0.5, zoom: 1 }];
     if (!layers.length) return keys;
-    keys.push({ t: 0, x: 0.5, y: 0.5, zoom: 1 });
-    for (const l of layers.sort((a, b) => a.start - b.start)) {
-      const cx = (l.x + l.w / 2) / cw, cy = (l.y + l.h / 2) / ch;
-      const zoom = U.clamp(Math.min(cw / (l.w * 1.9), ch / (l.h * 1.9)), 1.15, 3);
-      const t = l.start + Math.min(0.35, l.duration * 0.2);
-      keys.push({ t: Math.max(0.01, t), x: U.clamp(cx, 0, 1), y: U.clamp(cy, 0, 1), zoom });
+    const beats = [];
+    for (const l of layers) {
+      const box = [l.x, l.y, l.x + l.w, l.y + l.h];
+      const b = { t0: l.start, t1: l.start + l.duration, box };
+      const prev = beats[beats.length - 1];
+      // an annotation (or a layer overlapping the previous beat) joins it: union box, camera stays
+      const overlap = prev && !(box[2] < prev.box[0] || box[0] > prev.box[2] || box[3] < prev.box[1] || box[1] > prev.box[3]);
+      if (prev && (l.type === 'annotate' || (overlap && b.t0 - prev.t1 < 0.6))) {
+        prev.box = [Math.min(prev.box[0], box[0]), Math.min(prev.box[1], box[1]), Math.max(prev.box[2], box[2]), Math.max(prev.box[3], box[3])];
+        prev.t1 = Math.max(prev.t1, b.t1);
+      } else beats.push(b);
     }
-    const end = sceneDuration(project, scene) - (scene.holdAfter || 0.8) * 0.4;
-    keys.push({ t: Math.max(keys[keys.length - 1].t + 0.5, end - 1.2), x: 0.5, y: 0.5, zoom: 1 });
+    const end = sceneDuration(project, scene);
+    const fit = (b) => {
+      const bw = Math.max(40, b.box[2] - b.box[0]), bh = Math.max(40, b.box[3] - b.box[1]);
+      const z = U.clamp(Math.min(cw / (bw * 1.55), ch / (bh * 1.55)), 1, maxZ);
+      return { x: U.clamp((b.box[0] + b.box[2]) / 2 / cw, 0, 1), y: U.clamp((b.box[1] + b.box[3]) / 2 / ch, 0, 1), zoom: z };
+    };
+    let lastT = 0, cur = keys[0];
+    beats.forEach((b, i) => {
+      const f = fit(b);
+      const arrive = Math.max(lastT + 0.9, b.t0 + 0.35, i === 0 ? 0.9 : 0);
+      const leave = Math.max(lastT + 0.05, arrive - 1.1);
+      if (leave > lastT + 0.05) keys.push({ t: leave, x: cur.x, y: cur.y, zoom: cur.zoom });
+      keys.push({ t: arrive, ...f });
+      lastT = arrive; cur = f;
+      const next = beats[i + 1];
+      const idleTo = next ? next.t0 - 0.9 : end - 1.6;
+      if (idleTo - Math.max(b.t1, arrive) > 1.6) { // board static for a while: slow push keeps it alive
+        const t2 = idleTo; const z2 = Math.min(maxZ + 0.08, f.zoom * 1.035);
+        keys.push({ t: t2, x: f.x, y: f.y, zoom: z2 }); lastT = t2; cur = { ...f, zoom: z2 };
+      }
+    });
+    const wideT = Math.max(lastT + 0.9, end - 1.4);
+    if (wideT < end + 0.01) keys.push({ t: wideT, x: 0.5, y: 0.5, zoom: 1 });
     return keys;
   }
 
@@ -785,8 +854,28 @@
     return scene.background.type === 'color' ? (scene.background.color || '#f7f3ea') : def.color;
   }
 
+  /* v2 board textures (presets): loaded once, drawn object-fit: cover */
+  const texCache = new Map();
+  function textureSync(url) {
+    const e = texCache.get(url);
+    if (e && e.ok) return e.img;
+    if (!e) {
+      const img = new Image(); const rec = { img, ok: false, p: null };
+      rec.p = new Promise((res) => { img.onload = () => { rec.ok = true; U.bus.emit('layer-ready', null); res(img); }; img.onerror = () => res(null); });
+      img.src = url; texCache.set(url, rec);
+    }
+    return null;
+  }
+  async function preloadTextures(project) {
+    const urls = new Set();
+    for (const sc of project.scenes) if (sc.background && sc.background.texture) urls.add(sc.background.texture);
+    await Promise.all([...urls].map((u) => { textureSync(u); return texCache.get(u).p; }));
+  }
+
   function backgroundCanvas(project, scene) {
-    const key = [project.canvas.width, project.canvas.height, scene.background.type, scene.background.color].join('|');
+    const bgt = scene.background.texture;
+    const tex = bgt ? textureSync(bgt) : null;
+    const key = [project.canvas.width, project.canvas.height, scene.background.type, scene.background.color, bgt || '', tex ? 1 : 0, scene.background.vignette || 0].join('|');
     if (scene._bg && scene._bgKey === key) return scene._bg;
     const cw = project.canvas.width, ch = project.canvas.height;
     const c = U.makeCanvas(cw, ch);
@@ -806,6 +895,12 @@
     }
     if (type === 'kraft') { speckle(ctx, cw, ch, 2600, 'rgba(90,60,20,.05)'); speckle(ctx, cw, ch, 1600, 'rgba(255,240,210,.05)'); }
     if (type === 'neon') vignette(ctx, cw, ch, 'rgba(70,120,255,.10)');
+    if (tex) {
+      const sc = Math.max(cw / tex.naturalWidth, ch / tex.naturalHeight);
+      const dw = tex.naturalWidth * sc, dh = tex.naturalHeight * sc;
+      ctx.drawImage(tex, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+    }
+    if (scene.background.vignette) vignette(ctx, cw, ch, `rgba(0,0,0,${U.clamp(scene.background.vignette, 0, 1) * 0.5})`);
     scene._bg = c; scene._bgKey = key;
     return c;
   }
@@ -887,6 +982,7 @@
     if (a.style === 'slide' || a.style === 'rise') return 1.1;
     if (a.style === 'scan' || a.style === 'wipe') return U.clamp(Math.max(layer.w, layer.h) / 900 + 0.6, 0.8, 6);
     if (a.style === 'chunks') return 2.2;
+    if (plan.annotate) return U.clamp(0.35 + plan.totalLen / 900, 0.4, 3);
     if (a.style === 'spiral' || a.style === 'radial') return 2.6;
     if (plan.pro) {
       const P = plan.pro;
@@ -940,7 +1036,8 @@
       else if (hasAccent) { const ac = accentPlan(layer, plan); const hh = headAt(ac, (p - wp) / ACCENT_PORTION * ac.totalLen); if (hh) h = hh; }
     } else if (plan.strokes && plan.strokes.length && plan.totalLen > 0) {
       let f = null;
-      if (a.style === 'draw' || a.style === 'handwrite') { const sp = (a.fillReveal ? DRAW_PORTION : 1) * (layer.type === 'text' && plan.accentStrokes && plan.accentStrokes.length ? 1 - ACCENT_PORTION : 1); if (p < sp) f = p / sp; }
+      if (plan.annotate) f = p;
+      else if (a.style === 'draw' || a.style === 'handwrite') { const sp = (a.fillReveal ? DRAW_PORTION : 1) * (layer.type === 'text' && plan.accentStrokes && plan.accentStrokes.length ? 1 - ACCENT_PORTION : 1); if (p < sp) f = p / sp; }
       else if (a.style === 'drawfill') { if (p < 0.6) f = p / 0.6; }
       else if (a.style === 'chalk') { if (p < 0.98) f = p; }
       if (f != null) h = headAt(plan, f * plan.totalLen);
@@ -1103,6 +1200,7 @@
     if (p >= 1) {
       // steady state: if a "strokes only" style, keep strokes as the still
       if (plan.pro) SD.prodraw.render(plan.pro, 1, ctx);
+      else if (plan.annotate) ctx.drawImage(plan.content, 0, 0);
       else if ((a.style === 'draw' || a.style === 'handwrite') && !a.fillReveal) ctx.drawImage(drawStrokesTo(layer, plan, plan.totalLen), 0, 0);
       else if (a.style === 'chalk' && !a.fillReveal) ctx.drawImage(drawStrokesTo(layer, plan, plan.totalLen), 0, 0);
       else if (a.style === 'sketch' && !a.fillReveal) ctx.drawImage(drawStrokesTo(layer, plan, plan.totalLen), 0, 0);
@@ -1150,6 +1248,7 @@
       ctx.translate(cw / 2, ch / 2);
       ctx.scale(cam.zoom, cam.zoom);
       ctx.translate(-cam.x * cw, -cam.y * ch);
+      ctx.drawImage(backgroundCanvas(project, scene), 0, 0); // the board moves with the camera
     }
     const ropts = { showHand: opts.showHand !== false && !opts.editMode ? true : opts.showHand, defaultHand: scene.defaultHand || 'hand1', portrait, canvasH: ch, editMode: opts.editMode };
     if (opts.editMode) ropts.showHand = false;
@@ -1162,14 +1261,29 @@
     if (ropts.showHand) drawSceneHand(ctx, project, scene, t, heads, ropts);
     ctx.restore();
     ctx.restore();
+    if (!opts.noCaptions) drawCaptions(project, sceneStarts(project)[sceneIdx] + t, ctx);
     return { camera: cam };
+  }
+
+  /* ── v2 karaoke captions (project-global clock, screen space, styled per preset) ── */
+  function drawCaptions(project, gt, ctx) {
+    const c = project.captions;
+    if (!c || c.enabled === false || !SD.captions) return;
+    const src = c.words || c.srt;
+    if (!src) return;
+    const k = (c._k || (c._k = U.uid('cap')));
+    if (!c._inst || c._instKey !== k) { try { c._inst = SD.captions.create(src, c.opts || {}); c._instKey = k; } catch (e) { console.warn('[captions]', e); c.enabled = false; return; } }
+    ctx.save();
+    // screen space for the project canvas (callers may have scaled ctx for export resolution)
+    try { c._inst.draw(ctx, gt, project.canvas.width, project.canvas.height, c.style || 'bold'); } catch (e) { console.warn('[captions]', e); }
+    ctx.restore();
   }
 
   /* ── transitions ── */
   function frameCanvasOf(project, sceneIdx, t, reuse) {
     const cw = project.canvas.width, ch = project.canvas.height;
     const c = reuse || U.makeCanvas(cw, ch);
-    renderSceneFrame(project, sceneIdx, t, c.getContext('2d'), { showHand: false });
+    renderSceneFrame(project, sceneIdx, t, c.getContext('2d'), { showHand: false, noCaptions: true });
     return c;
   }
 
@@ -1214,6 +1328,7 @@
         ctx.translate(cw / 2, ch / 2); ctx.scale(1.25 - p * 0.25, 1.25 - p * 0.25); ctx.drawImage(B, -cw / 2, -ch / 2);
         ctx.restore();
       } else ctx.drawImage(B, 0, 0);
+      drawCaptions(project, t, ctx);
       return { idx, local };
     }
     renderSceneFrame(project, idx, local, ctx, opts);
@@ -1272,7 +1387,7 @@
   SD.engine = {
     defaultAnim, BG_DEFS, sceneBgColor, backgroundCanvas,
     layerContent, planFor, estimateDuration,
-    evalCamera, autoCamera,
+    evalCamera, autoCamera, preloadTextures, layerTip, drawCaptions, usePro,
     contentEnd, sceneDuration, sceneStarts, projectDuration, timeToScene,
     syncAudio, stopAllAudio,
     renderSceneFrame, renderProjectFrame, renderLayer, localToWorld,
