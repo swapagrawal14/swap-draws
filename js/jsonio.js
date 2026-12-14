@@ -6,7 +6,7 @@
   const SD = (window.SD = window.SD || {});
   const U = SD.util;
 
-  const STYLES = ['draw', 'drawfill', 'chalk', 'sketch', 'handwrite', 'typewriter', 'scan', 'chunks', 'spiral', 'radial', 'wipe', 'fade', 'pop', 'slide', 'rise', 'none'];
+  const STYLES = ['pro', 'draw', 'drawfill', 'chalk', 'sketch', 'handwrite', 'typewriter', 'scan', 'chunks', 'spiral', 'radial', 'wipe', 'fade', 'pop', 'slide', 'rise', 'none'];
   const EXITS = ['none', 'fade', 'shrink', 'slide', 'dissolve', 'erase'];
   const DIRS = ['ltr', 'rtl', 'ttb', 'btt', 'center', 'random'];
   const EASES = ['linear', 'easeIn', 'easeOut', 'easeInOut', 'bounceSoft'];
@@ -32,6 +32,7 @@
   /* ───────── script → project ───────── */
   async function buildProject(spec, warn) {
     const S = SD.state, E = SD.engine;
+    const V3 = (+spec.swapdraws || 1) >= 3; // schema v3: pro defaults (keyed images drawn with "pro", photo hands…)
     const name = typeof spec.name === 'string' && spec.name.trim() ? spec.name.trim().slice(0, 80) : 'JSON storyboard';
 
     // build into a detached project object — the live project is swapped
@@ -68,6 +69,10 @@
       if (o.handRotate != null) a.handRotate = !!o.handRotate;
       if (o.algo != null && ['edge', 'adaptive', 'chroma', 'log'].includes(o.algo)) a.algo = o.algo;
       if (num(o.sensitivity)) a.sensitivity = U.clamp(o.sensitivity, 0, 1);
+      if (o.inkMode != null && ['dark', 'pen', 'light', 'alpha'].includes(o.inkMode)) a.inkMode = o.inkMode;
+      if (typeof o.inkColor === 'string') a.inkColor = o.inkColor;
+      if (num(o.lineFrac)) a.lineFrac = U.clamp(o.lineFrac, 0.2, 0.95);
+      if (o.legacy) a.legacy = true;
       if (o.exit && EXITS.includes(o.exit.style)) { a.exitStyle = o.exit.style; if (num(o.exit.duration)) a.exitDur = o.exit.duration; }
     };
 
@@ -150,8 +155,8 @@
       } catch (e) { warn.push(`layer ${idx}: image could not be loaded (${e.message || 'fetch failed'}) — skipped`); return null; }
       const m = Math.min(CW * 0.6 / reg.width, CH * 0.6 / reg.height, 1.5);
       const l = S.baseLayer('image', 0, 0, Math.round(reg.width * m), Math.round(reg.height * m), o.name || 'Image');
-      l.image = { assetId: reg.id, nw: reg.width, nh: reg.height };
-      l.anim.style = o.style || 'drawfill';
+      l.image = { assetId: reg.id, nw: reg.width, nh: reg.height, bgKey: o.bgKey != null ? !!o.bgKey : V3 };
+      l.anim.style = o.style || (V3 ? 'pro' : 'drawfill');
       return l;
     };
 
