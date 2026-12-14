@@ -280,14 +280,25 @@
     const { segs } = skeletonStrokes(sk, sw, sh);
     const lineHs = opts.lineH ? opts.lineH * sc : 0;
     let chains = buildStrokes(segs, sw, opts.order || 'rows', lineHs);
-    // skeleton whiskers / junction connectors: tiny chains touching a real stroke are not strokes of their own
-    // (drawn last they would claim strips of the finished line); their pixels take the nearest stroke's rank
+    // skeleton whiskers / junction connectors / staircase duplicates: a chain that runs (almost) entirely beside a
+    // longer stroke already kept is not a stroke of its own. Drawn later it would claim strips of the finished line
+    // and leave dashed gaps + specks along long lines (e.g. a toothbrush handle); its pixels take the nearest kept rank.
     {
       const occ = new Uint8Array(sw * sh); const TINY = 12;
-      for (const c of chains) if (c.len >= TINY) for (const p of c.pts) {
-        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const x = p[0] + dx, y = p[1] + dy; if (x >= 0 && y >= 0 && x < sw && y < sh) occ[y * sw + x] = 1; }
+      const stamp = (c, r) => { for (const p of c.pts) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const x = p[0] + dx, y = p[1] + dy; if (x >= 0 && y >= 0 && x < sw && y < sh) occ[y * sw + x] = 1; } };
+      const near = new Uint8Array(sw * sh); // 1px band around kept strokes (redundancy test)
+      const stampNear = (c) => { for (const p of c.pts) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const x = p[0] + dx, y = p[1] + dy; if (x >= 0 && y >= 0 && x < sw && y < sh) near[y * sw + x] = 1; } };
+      const byLen = chains.map((c, i) => i).sort((a, b) => chains[b].len - chains[a].len);
+      const drop = new Uint8Array(chains.length);
+      for (const ci of byLen) {
+        const c = chains[ci];
+        if (c.len >= TINY) {
+          let inside = 0; for (const p of c.pts) if (near[p[1] * sw + p[0]]) inside++;
+          if (c.len < maxDim * 0.25 && inside >= c.pts.length * 0.8) { drop[ci] = 1; continue; }
+          stampNear(c); stamp(c, 2);
+        }
       }
-      const kept = chains.filter((c) => c.len >= TINY || !c.pts.some((p) => occ[p[1] * sw + p[0]]));
+      const kept = chains.filter((c, ci) => !drop[ci] && (c.len >= TINY || !c.pts.some((p) => occ[p[1] * sw + p[0]])));
       if (kept.length) chains = kept;
     }
 
@@ -321,6 +332,16 @@
     for (let y = 0; y < H; y++) { const yy = Math.min(sh - 1, (y * sc) | 0); for (let x = 0; x < W; x++) { const i = y * W + x; if (mask[i]) rank[i] = rankS[yy * sw + Math.min(sw - 1, (x * sc) | 0)]; } }
     spread(rank, mask, W, H);
     for (let i = 0; i < N; i++) if (mask[i] && rank[i] >= 2) rank[i] = 1;
+    // specks: a pixel (or 1–3px cluster) mostly surrounded by line already drawn joins it instead of popping in late
+    for (let pass = 0; pass < 2; pass++) {
+      const R0 = rank.slice();
+      for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+        const i = y * W + x; if (!mask[i]) continue;
+        const r = R0[i]; let n = 0, m = -1;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { if (!dx && !dy) continue; const j = i + dy * W + dx; if (mask[j] && R0[j] < r - 0.01) { n++; if (R0[j] > m) m = R0[j]; } }
+        if (n >= 6) rank[i] = m;
+      }
+    }
     // rim pixels appear together with their adjacent line pixels (no late specks along a finished line)
     for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
       const i = y * W + x; if (!mask[i] || lineC[i]) continue;

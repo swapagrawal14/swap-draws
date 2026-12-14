@@ -81,7 +81,9 @@
     let ph = [];
     for (let i = 0; i < words.length; i++) {
       const w = words[i], prev = words[i - 1];
-      if (ph.length && (w.start - prev.end > o.maxGap || w.end - ph[0].start > o.maxDur * 2.5)) { phrases.push(ph); ph = []; }
+      // unpunctuated transcripts (TTS word boundaries drop punctuation): a pause before a Capitalised word is a sentence end
+      const capStart = ph.length && prev && !/[.!?…,;:]["')\]]?$/.test(prev.word) && w.start - prev.end >= 0.2 && /^[A-Z][a-z]/.test(w.word);
+      if (ph.length && (capStart || w.start - prev.end > o.maxGap || w.end - ph[0].start > o.maxDur * 2.5)) { phrases.push(ph); ph = []; }
       ph.push(w);
       if (/[.!?…]["')\]]?$/.test(w.word)) { phrases.push(ph); ph = []; }
     }
@@ -191,7 +193,8 @@
       const maxW = W - S.side * 2;
       let space, lines;
       const measure = () => {
-        space = ctx.measureText(' ').width;
+        // a real gap between words: outlines (ow/2 each side) + shadow eat into a bare ' ' width
+        space = Math.max(ctx.measureText(' ').width, px * 0.26) + (S.outline ? S.ow : 0);
         lines = c.lines.map((ln) => {
           const ws = ln.map((w) => ({ w, s: txt(w), width: ctx.measureText(txt(w)).width }));
           return { ws, width: ws.reduce((a, x) => a + x.width, 0) + space * (ws.length - 1) };
@@ -224,20 +227,26 @@
 
       const activeIdx = { li: -1, wi: -1 };
       lines.forEach((ln, li) => ln.ws.forEach((x, wi) => { if (t >= x.w.start && t < x.w.end + 0.001) { activeIdx.li = li; activeIdx.wi = wi; } }));
+      // the popped (scaled-up) active word gets its own room, so it never runs into its neighbours
+      const popScale = (w) => { const prog = Math.max(0, Math.min(1, (t - w.start) / Math.max(0.05, w.end - w.start))); return 1 + S.pop * Math.sin(Math.min(1, prog * 3) * Math.PI) * 0.6 + S.pop * 0.4; };
+      let popSc = 1, popExtra = 0;
+      if (S.pop && activeIdx.li >= 0) { const it = lines[activeIdx.li].ws[activeIdx.wi]; popSc = popScale(it.w); popExtra = it.width * (popSc - 1); }
 
       lines.forEach((ln, li) => {
         const y = top + lh * (li + 0.5);
-        let x = (W - ln.width) / 2;
+        const lineExtra = li === activeIdx.li ? popExtra : 0;
+        let x = (W - ln.width - lineExtra) / 2;
         ln.ws.forEach((it, wi) => {
           const w = it.w;
           const isActive = li === activeIdx.li && wi === activeIdx.wi;
+          if (isActive) x += popExtra / 2;
           const spoken = t >= w.end;
           const prog = Math.max(0, Math.min(1, (t - w.start) / Math.max(0.05, w.end - w.start)));
           ctx.save();
           let fill = S.fill;
           // pop scale on active word
           if (isActive && S.pop) {
-            const sc = 1 + S.pop * Math.sin(Math.min(1, prog * 3) * Math.PI) * 0.6 + S.pop * 0.4;
+            const sc = popSc;
             ctx.translate(x + it.width / 2, y); ctx.scale(sc, sc); ctx.translate(-(x + it.width / 2), -y);
           }
           if (isActive && S.highlightBg) {
@@ -265,7 +274,7 @@
             ctx.fillStyle = S.highlight; ctx.fillText(it.s, x, y);
           }
           ctx.restore();
-          x += it.width + space;
+          x += it.width + space + (isActive ? popExtra / 2 : 0);
         });
       });
       ctx.restore();
