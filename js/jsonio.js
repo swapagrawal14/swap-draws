@@ -18,7 +18,7 @@
   const isDarkHex = (hex) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return false; const n = parseInt(m[1], 16); return (0.299 * (n >> 16 & 255) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) < 110; };
   /** caption style for a preset (karaoke, styled like the board) */
   function captionStyleFor(pr, over) {
-    const st = { preset: 'bold' };
+    const st = { preset: 'bold', pop: 0.05 }; // small pop: a big one eats the word gaps
     if (pr && pr.caption) {
       const c = pr.caption;
       // rough display faces (Permanent Marker…) break up under a caption outline: keep the clean bold caption face for those

@@ -53,6 +53,31 @@ python3 -m http.server 8000
 
 ---
 
+## 🆕 v2 "Pro" — what changed
+
+SwapDraws v2 makes **pro-quality whiteboard videos** — the look of a hand-drawn explainer, straight from a JSON storyboard and bold-outline PNG illustrations.
+
+| | v1 | v2 Pro |
+|---|---|---|
+| **Pictures** | edge detector traced both sides of every line ("double-line" sketch), white boxes behind art, colour cross-faded in | **outline first, then colour**: the black line art is thinned to its centre line, split into strokes, chained straight through junctions and ordered like an artist (silhouette first, details after, nearest next stroke). **One** moving tip reveals the *original* line pixels, pen lifts between strokes, then each colour area is **coloured in** with slanted marker rows that settle to flat. White image-model backgrounds are keyed out. On dark boards the outline is redrawn in chalk/ink colour. |
+| **Text** | skeleton strokes at an average width | exact glyphs revealed **letter by letter** along the pen path |
+| **Hand** | one giant hand stuck to each layer, jitter | **photographic hands** (marker, chalk, pen…), natural size, forearm fading out, soft shadow; the tip is pinned to the line while the hand wobbles and leans *around* it; **glides lifted** between close strokes, **exits off-frame** along its arm and re-enters on longer gaps |
+| **Boards** | flat colours | **8 board presets** (texture, ink, fonts, accents, hand, captions, sound): Pro Whiteboard · Chalkboard · Blackboard · Glassboard · Notebook · Blueprint · Kraft · **Edu Made Fun** (pink `#F0509A` + yellow `#FFD94A`) |
+| **Annotations** | – | hand-drawn **red marker** arrows, rings, underlines (straight/squiggle/double), highlighter sweeps, ticks, crosses, brackets, boxes — aimed at a layer by name |
+| **Camera** | hop to every layer, punch-in at t=0 | eased **push-ins** per drawing beat, keeps the subject above captions, slow push during long holds, gentle drift, back to wide at the end, never leaves the board |
+| **Captions** | – | **karaoke captions** from word timings (TTS / Whisper) or SRT, styled per board |
+| **Cards** | – | `titleCard` / `endCard` (Edu Made Fun credit "Dr. Swapnil Agrawal" by default) |
+| **Export** | real-time MediaRecorder (dropped frames, drift) | **frame-exact** WebCodecs encoder → **MP4 (H.264)** or **WebM (VP9)**, 16:9 / 9:16 / 1:1 up to 4K, audio mixed offline on the same clock (voiceover + clips + music + per-board drawing sound). Mic voiceover still uses the live recorder. |
+| **JSON** | schema 1 / 1.1 | **schema 3** (`preset`, `annotate`, `captions`, `titleCard`/`endCard`, `style:"pro"`, auto camera) — old files still import and play |
+
+Try it: import [`examples/why-brush-2-minutes.v3.swapdraws.json`](examples/why-brush-2-minutes.v3.swapdraws.json) (16:9, 36 s, voiceover + karaoke captions, 4 boards) or the [9:16 version](examples/why-brush-2-minutes.9x16.v3.swapdraws.json), then **Export → MP4**. [`examples/brush-demo.v1.swapdraws.json`](examples/brush-demo.v1.swapdraws.json) is an old v1 file (still plays).
+
+| Before (v1) | After (v2 Pro) |
+|---|---|
+| ![before](docs/screenshots/before-v1.jpg) | ![after](docs/screenshots/after-v2.jpg) |
+
+---
+
 ## 🎨 Features at a glance
 
 <table>
@@ -266,6 +291,11 @@ swapdraws/
 │   ├── assets.js       hand images, IndexedDB blob store, embedded fonts
 │   ├── ink.js          edge detectors, thickness filter, Zhang–Suen skeletoniser,
 │   │                   greedy polyline tracer, natural pen-flow sequencer, dab orders
+│   ├── prodraw.js      v2 PRO draw-on: white-bg key, ink masks, skeleton stroke graph,
+│   │                   artist stroke order, rank reveal, pen-up travel, colour-in rows
+│   ├── annotate.js     hand-drawn marker annotations (arrow/ring/underline/highlight…)
+│   ├── captions.js     karaoke captions (words JSON / SRT), caption styles
+│   ├── presets.js      8 board presets + photographic hand configs
 │   ├── engine.js       deterministic pure-time renderer: plans, styles, camera,
 │   │                   hands, backgrounds, transitions (the heart of the app)
 │   ├── state.js        project model, undo/redo, persistence, templates
@@ -273,11 +303,14 @@ swapdraws/
 │   ├── stage.js        zoom/pan canvas, selection & transforms, drawing mode
 │   ├── timeline.js     scrubber, layer bars, camera lane
 │   ├── panels.js       left/right panels, pickers, style presets
-│   ├── export.js       WebM/MP4 recorder (+EBML duration patch), GIF encoder, audio mixer
+│   ├── export.js       frame-exact WebCodecs MP4/WebM export + offline audio mix,
+│   │                   legacy recorder (mic), GIF encoder
+│   ├── vendor/         mp4-muxer, webm-muxer (MIT, Vanilagy)
 │   ├── tour.js         welcome screen + guided tour + help modal
 │   └── main.js         boot, theme, shortcuts, project manager
 └── assets/
-    ├── hands/          hand PNGs (1080p ×4 horizontal, ×3 vertical)
+    ├── hands/          hand PNGs (1080p ×4 horizontal, ×3 vertical) + photographic extra-*.png
+    ├── boards/         board textures for the presets (1920×1080 JPG)
     └── fonts/          woff2 files + fonts.css (all OFL licensed)
 ```
 
@@ -285,12 +318,16 @@ swapdraws/
 
 - **Plans**: every layer compiles to a render plan (traced strokes, dab masks, fill regions) cached by content-hash. Rendering is a pure function `frame = f(project, t)` — so scrubbing, export and live preview can never disagree.
 - **Handwriting**: text glyphs are rasterised, reduced to 1-pixel **centerline skeletons** (Zhang–Suen thinning), traced, sequenced by a nearest-neighbour walk with stroke-reversal and a left-to-right bias, and stroked at the *measured* glyph thickness — the result really looks like someone writing.
-- **Images**: multi-scale edge detection (Sobel + NMS + hysteresis, adaptive integral-image threshold, chroma, LoG) with a thickness filter; the sketch phase is then filled by a dab-masked color reveal following the pen.
+- **Pro pictures (v2)**: the dark low-saturation line art is masked, closed and thinned (Zhang–Suen) at ≤460 px; the skeleton becomes a stroke graph (endpoints/junctions), segments are chained straight on through junctions, whiskers dropped, and strokes ordered silhouette-first then nearest-next. Every original line pixel gets the rank of the nearest walked point (multi-source BFS), so the reveal shows the art's *real* line; a warp adds eased pen-up travel between strokes. Fill areas (4-connected, nearest-next) get serpentine slanted rows; fresh rows are streaky and settle to flat. Painting is incremental (dirty-rect `putImageData`) and resets on scrub-back, so it stays a pure function of time.
+- **Hand director (v2)**: one hand per scene; segments come from drawing layers; tips are evaluated without painting so the hand can glide between the end of one stroke and the start of the next, or exit along its forearm and re-enter.
+- **Images (classic styles)**: multi-scale edge detection (Sobel + NMS + hysteresis, adaptive integral-image threshold, chroma, LoG) with a thickness filter; the sketch phase is then filled by a dab-masked color reveal following the pen.
 
 ---
 
 ## 🙏 Attribution & licenses
 
+- Photographic drawing hands `assets/hands/extra-*.png`: from Dr. Swapnil Agrawal's video-director-skill (MIT), see `assets/hands/LICENSE-extra-hands`.
+- `js/vendor/mp4-muxer.js`, `js/vendor/webm-muxer.js`: © Vanilagy, MIT (licence files alongside).
 - Hand photographs & the original concept: **[Inkplainer](https://inkplainer.pages.dev/)** by NadirWeb-App, Apache License 2.0 (see `assets/hands/LICENSE-inkplainer-assets`). SwapDraws is an independent, heavily extended re-implementation.
 - All fonts are licensed under the **SIL Open Font License 1.1**: Caveat, Patrick Hand, Permanent Marker, Shadows Into Light Two, Kalam, Nunito, DM Sans, Merriweather, Space Mono (Google Fonts).
 - Everything else: MIT licensed, see [`LICENSE`](LICENSE). Have fun, make great videos!
