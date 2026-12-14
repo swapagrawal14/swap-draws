@@ -17,6 +17,7 @@
     SD.panels.init();
     SD.exporter.init();
     SD.tour.init();
+    if (SD.voice) SD.voice.init();
     bindTopbar();
     bindKeyboard();
     bindProjectsModal();

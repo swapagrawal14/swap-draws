@@ -14,6 +14,11 @@
     ['chalk', 'Chalk', 'M3 12 C7 6 12 18 17 10 M6 15.5 h1 M12 5.5 h1'],
     ['sketch', 'Sketch', 'M3 15 L9 6 L13 14 L17 5 L21 15 M5 17 H19'],
     ['handwrite', 'Handwrite', 'M4 14 c1-6 4-8 5-4 s-2 6-3 4 1-5 4-5 3 7 6 4 c1-1 2-3 4-3'],
+    ['writeon', 'Write-on (text)', 'M3 15 C5 9 7 9 8 13 S11 9 12 13 S15 9 16 13 M18 6 V18'],
+    ['wordpop', 'Word pop (text)', 'M3 13 H8 M10 13 H14 M16 13 H21 M12 7 V9 M8.5 8.5 L9.5 9.5 M15.5 8.5 L14.5 9.5'],
+    ['wordslide', 'Word slide (text)', 'M3 15 H9 M11 11 H16 M18 7 H21 M13 18 V14 M11 16 L13 14 L15 16'],
+    ['scalein', 'Slam in (text)', 'M4 6 H20 V16 H4 Z M8 9 H16 V13 H8 Z'],
+    ['maskwipe', 'Bar wipe (text)', 'M3 7 H13 V14 H3 Z M15 7 H21 M15 14 H21'],
     ['typewriter', 'Typewriter', 'M5 5 V16 M5 10.5 H9 M13 5 V16 M13 5 H17 M13 16 H17'],
     ['scan', 'Scanner', 'M4 4 H20 V18 H4 Z M12 4 V18 M12 4 L14 4'],
     ['chunks', 'Chunks', 'M4 4 H10 V10 H4 Z M14 4 H20 V10 H14 Z M9 13 H15 V19 H9 Z'],
@@ -196,7 +201,7 @@
     const grid = U.$('#stylePresets');
     if (SD.presets && SD.presets.list) for (const bp of SD.presets.list()) {
       const card = U.el('button', { class: 'preset-card', title: `${bp.name}: ${bp.description}` });
-      const sw = U.el('div', { class: 'preset-swatch', style: `background:${bp.background.color} url(${bp.background.texture}) center/cover` });
+      const sw = U.el('div', { class: 'preset-swatch', style: bp.background.texture ? `background:${bp.background.color} url(${bp.background.texture}) center/cover` : `background:radial-gradient(circle at 44% 36%, #fff 0%, ${bp.background.color} 55%, #9a9a9e 160%)` });
       card.append(sw, U.el('div', { class: 'preset-name', style: `background:${bp.ink};color:${bp.background.color}` }, bp.name));
       card.addEventListener('click', () => applyBoardPreset(bp.id));
       grid.appendChild(card);
@@ -247,7 +252,8 @@
     S.mutate('board preset', () => {
       const s = S.scene();
       s.preset = bp.id;
-      s.background = { type: bp.background.fallbackType, color: bp.background.color, texture: bp.background.texture, vignette: bp.paper ? bp.paper.vignette * 0.6 : 0 };
+      s.background = { type: bp.background.fallbackType, color: bp.background.color, vignette: bp.paper ? bp.paper.vignette * 0.6 : 0, light: bp.background.light || 0 };
+      if (bp.background.texture) s.background.texture = bp.background.texture;
       s.defaultHand = SD.presets.resolveHand(bp.id);
       for (const l of s.layers) {
         if (l.type === 'text') { l.text.color = bp.ink; l.anim.strokeColor = bp.ink; SD.engine.invalidateLayer(l); }
@@ -654,7 +660,8 @@
   function bindText() {
     // font select
     const sel = U.$('#txtFont');
-    for (const f of SD.assets.UI_FONTS) sel.appendChild(U.el('option', { value: f.family, style: `font-family:"${f.family}"` }, f.label));
+    const groups = {};
+    for (const f of SD.assets.UI_FONTS) { if (!groups[f.cat]) { groups[f.cat] = U.el('optgroup', { label: f.cat }); sel.appendChild(groups[f.cat]); } groups[f.cat].appendChild(U.el('option', { value: f.family, style: `font-family:"${f.family}"` }, f.label)); }
     const tmut = (label, fn, opts = {}) => {
       const l = A().firstSelected(); if (!l || l.type !== 'text') return;
       A().mutate(label, () => {
@@ -686,6 +693,7 @@
     U.$('#txtLineH').addEventListener('change', (e) => tmut('lineH', (l) => { l.text.lineH = U.clamp(+e.target.value || 1.25, 0.8, 3); }));
     U.$('#txtSpacing').addEventListener('change', (e) => tmut('spacing', (l) => { l.text.spacing = U.clamp(+e.target.value || 0, -10, 100); }));
     U.$('#txtUnderline').addEventListener('change', (e) => tmut('underline', (l) => { l.text.underline = e.target.value; }, { structure: true }));
+    U.$('#txtHl').addEventListener('change', (e) => tmut('highlighter', (l) => { l.text.hlColor = e.target.value; }, { resize: false }));
   }
 
   function rebuildLayerList() {
@@ -771,6 +779,7 @@
       U.$('#txtLineH').value = l.text.lineH;
       U.$('#txtSpacing').value = l.text.spacing;
       U.$('#txtUnderline').value = l.text.underline;
+      U.$('#txtHl').value = l.text.hlColor || '#FFE45C';
     }
   }
   function syncTransformValues() {

@@ -206,24 +206,35 @@
   }
 
   /* ── fonts ── */
+  /* v3 font catalog: every face is self-hosted in assets/fonts (OFL / Apache, licences in assets/fonts/LICENSES).
+     cat groups the picker; deva = has Devanagari glyphs (Hindi / Hinglish). */
   const UI_FONTS = [
-    { family: 'Caveat', label: 'Caveat · handwritten', weights: '600' },
-    { family: 'Patrick Hand', label: 'Patrick Hand · natural', weights: '400' },
-    { family: 'Permanent Marker', label: 'Permanent Marker · bold', weights: '400' },
-    { family: 'Shadows Into Light Two', label: 'Shadows · light hand', weights: '400' },
-    { family: 'Kalam', label: 'Kalam · casual pen', weights: '400' },
-    { family: 'Nunito', label: 'Nunito · friendly sans', weights: '700' },
-    { family: 'DM Sans', label: 'DM Sans · clean sans', weights: '500' },
-    { family: 'Merriweather', label: 'Merriweather · serif', weights: '700' },
-    { family: 'Space Mono', label: 'Space Mono · typewriter', weights: '400' },
+    { family: 'Patrick Hand', label: 'Patrick Hand', cat: 'Handwriting', weights: '400' },
+    { family: 'Caveat', label: 'Caveat', cat: 'Handwriting', weights: '600' },
+    { family: 'Kalam', label: 'Kalam (हिन्दी)', cat: 'Handwriting', weights: '400', deva: true },
+    { family: 'Architects Daughter', label: 'Architects Daughter', cat: 'Handwriting', weights: '400' },
+    { family: 'Shadows Into Light Two', label: 'Shadows Into Light', cat: 'Handwriting', weights: '400' },
+    { family: 'Gochi Hand', label: 'Gochi Hand', cat: 'Marker', weights: '400' },
+    { family: 'Schoolbell', label: 'Schoolbell', cat: 'Marker', weights: '400' },
+    { family: 'Permanent Marker', label: 'Permanent Marker', cat: 'Marker', weights: '400' },
+    { family: 'Cabin Sketch', label: 'Cabin Sketch', cat: 'Chalk', weights: '400' },
+    { family: 'Fredericka the Great', label: 'Fredericka', cat: 'Chalk', weights: '400' },
+    { family: 'Inter', label: 'Inter', cat: 'Clean sans', weights: '500' },
+    { family: 'DM Sans', label: 'DM Sans', cat: 'Clean sans', weights: '500' },
+    { family: 'Nunito', label: 'Nunito', cat: 'Clean sans', weights: '700' },
+    { family: 'Hind', label: 'Hind (हिन्दी)', cat: 'Clean sans', weights: '400', deva: true },
+    { family: 'Fredoka', label: 'Fredoka', cat: 'Display', weights: '600' },
+    { family: 'Baloo 2', label: 'Baloo 2 (हिन्दी)', cat: 'Display', weights: '700', deva: true },
+    { family: 'Bebas Neue', label: 'Bebas Neue', cat: 'Display', weights: '400' },
+    { family: 'Merriweather', label: 'Merriweather', cat: 'Serif', weights: '700' },
+    { family: 'Space Mono', label: 'Space Mono', cat: 'Mono', weights: '400' },
   ];
+  const FONT_WEIGHTS = { 'Inter': ['400', '500', '600', '700'], 'Kalam': ['400', '700'], 'Baloo 2': ['500', '700', '800'], 'Hind': ['400', '600'], 'Cabin Sketch': ['400', '700'], 'Fredoka': ['500', '600', '700'], 'Caveat': ['600', '700'], 'Nunito': ['400', '700', '900'], 'DM Sans': ['400', '500', '700'], 'Merriweather': ['700', '900'], 'Space Mono': ['400', '700'] };
+  const fontWeights = (f) => FONT_WEIGHTS[f] || ['400'];
   async function ensureFontsLoaded() {
     try {
       const jobs = [];
-      for (const f of UI_FONTS) {
-        jobs.push(document.fonts.load(`${f.weights} 40px "${f.family}"`));
-        jobs.push(document.fonts.load(`italic ${f.weights} 40px "${f.family}"`));
-      }
+      for (const f of UI_FONTS) for (const w of fontWeights(f.family)) jobs.push(document.fonts.load(`${w} 40px "${f.family}"`, f.deva ? 'aक' : 'a'));
       jobs.push(document.fonts.load('900 40px "Nunito"'));
       await Promise.race([Promise.all(jobs), new Promise((r) => setTimeout(r, 3500))]);
     } catch (e) { /* offline font fallback is fine */ }
@@ -234,6 +245,6 @@
     registerImage, getImage, getImageSync, deleteImage, registerDataURL, blobToImage,
     registerAudio, registerAudioDataURL, registerAudioStored,
     ensureAudio, audioElSync, audioMetaSync, audioArrayBuffer, loadAudioRec,
-    UI_FONTS, ensureFontsLoaded,
+    UI_FONTS, FONT_WEIGHTS, fontWeights, ensureFontsLoaded,
   };
 })();

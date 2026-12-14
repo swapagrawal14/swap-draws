@@ -45,6 +45,32 @@
 
   const PRESETS = [
     {
+      id: 'studio-whiteboard', name: 'Studio Whiteboard',
+      description: 'Whiteboard-pro look: soft grey board under studio light, black marker, red marks, pink highlighter titles.',
+      background: { texture: null, color: '#E7E7E5', fallbackType: 'studio', light: 1 },
+      ink: '#1A1A1A', lineWidthScale: 1.0,
+      fonts: { title: F('Patrick Hand', 400), body: F('Patrick Hand', 400), label: F('Permanent Marker', 400) },
+      roleColors: { label: 'accent' },
+      accents: { marker: '#C9302C', highlighter: '#F2A1B4', highlighterAlpha: 0.55, secondary: '#2B5D80' },
+      hand: { default: 'x-marker-wheatish', fallback: 'hand2' },
+      caption: { preset: 'pro', font: 'Fredoka', weight: 600, fill: '#1A1A1A', outline: null, outlineWidth: 0, highlight: '#FFFFFF', highlightText: '#FFFFFF', box: '#C9302C', boxAlpha: 0 },
+      paper: { grain: 0.1, vignette: 0, light: 1, blend: 'multiply' },
+      sfx: { hint: 'marker', gain: 0.6 },
+    },
+    {
+      id: 'studio-blue', name: 'Studio Blue',
+      description: 'Cool blue-grey studio board, slate-blue headings, blue marker hand, red marks, karaoke-sweep captions.',
+      background: { texture: null, color: '#DCE2E6', fallbackType: 'studio', light: 1 },
+      ink: '#1B2630', lineWidthScale: 1.0,
+      fonts: { title: F('Patrick Hand', 400), body: F('Patrick Hand', 400), label: F('Permanent Marker', 400) },
+      roleColors: { title: '#2B5D80', label: 'accent' },
+      accents: { marker: '#C9302C', highlighter: '#F5E3A3', highlighterAlpha: 0.6, secondary: '#2B5D80' },
+      hand: { default: 'x-bluemarker-dark', fallback: 'hand2' },
+      caption: { preset: 'sweep', font: 'Baloo 2', weight: 800, fill: '#FFFFFF', outline: '#1A1A1A', outlineWidth: 0.1, highlight: '#C9302C', highlightText: '#FFFFFF', box: '#1A1A1A', boxAlpha: 0 },
+      paper: { grain: 0.1, vignette: 0, light: 1, blend: 'multiply' },
+      sfx: { hint: 'marker', gain: 0.6 },
+    },
+    {
       id: 'pro-whiteboard', name: 'Pro Whiteboard',
       description: 'Clean bright melamine board, crisp black marker. The classic explainer look.',
       background: { texture: 'assets/boards/pro-whiteboard.jpg', color: '#F5F5F2', fallbackType: 'white' },
@@ -193,7 +219,7 @@
     out.background.cover = Math.max(cw / 1920, ch / 1080); // draw texture with object-fit: cover
     const bgType = p.background.fallbackType;
     out.scene = {
-      background: { type: bgType, color: p.background.color },
+      background: { type: bgType, color: p.background.color, light: p.background.light || 0 },
       defaultHand: resolveHand(id),
     };
     out.hand = { ...out.hand, resolved: resolveHand(id) };

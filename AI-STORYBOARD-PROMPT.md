@@ -67,7 +67,7 @@ against the live repo before generating anything:
 Live app: https://swap-draws.vercel.app
 
 If you can measure fonts, do (exact fit, see §FITTING):
-  from fontTools.ttLib import TTFont; f=TTFont('swap-draws/assets/fonts/<Font>-400-normal.woff2')
+  from fontTools.ttLib import TTFont; f=TTFont('swap-draws/assets/fonts/<Font>-latin-400.woff2')
   # advance widths = f['hmtx'][cmap[ord(ch)]][0] / unitsPerEm
 If you cannot browse/measure, fall back to the conservative table in §FITTING.
 

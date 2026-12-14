@@ -25,7 +25,7 @@
     return [layer.type, layer._cv || 0, layer.w, layer.h, layer.type === 'text' ? JSON.stringify(layer.text) : '',
       layer.type === 'shape' ? JSON.stringify([layer.shape.shapeId, layer.shape.sw, layer.shape.stroke, layer.shape.fill]) : '',
       layer.type === 'icon' ? JSON.stringify([layer.icon.iconId, layer.icon.color, layer.icon.sw]) : '',
-      layer.type === 'image' && layer.image && layer.image.bgKey ? 'key' : '',
+      layer.type === 'image' && layer.image && layer.image.bgKey ? 'key' : '', layer.type === 'image' && layer.image && layer.image.frame ? layer.image.frame + (layer.image.frameColor || '') : '',
       layer.type === 'annotate' ? JSON.stringify(layer.annotate) : ''].join('|');
   }
 
@@ -43,7 +43,13 @@
     const ctx = c.getContext('2d', { willReadFrequently: true });
     if (layer.type === 'image') {
       const img = SD.assets.getImageSync(layer.image.assetId);
-      if (img) {
+      if (img && layer.image.frame) { // v3 inset: circular badge / white card with shadow (mini-map, close-up)
+        const fr = layer.image.frame, bw = Math.max(3, Math.round(Math.min(w, h) * 0.035)), sh = Math.round(Math.min(w, h) * 0.04);
+        const path = (c, ins) => { c.beginPath(); if (fr === 'circle') c.arc(w / 2, h / 2, Math.min(w, h) / 2 - ins, 0, Math.PI * 2); else { const r = Math.min(w, h) * 0.06, x0 = ins, y0 = ins, x1 = w - ins, y1 = h - ins; c.moveTo(x0 + r, y0); c.arcTo(x1, y0, x1, y1, r); c.arcTo(x1, y1, x0, y1, r); c.arcTo(x0, y1, x0, y0, r); c.arcTo(x0, y0, x1, y0, r); c.closePath(); } };
+        ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.22)'; ctx.shadowBlur = sh; ctx.shadowOffsetY = sh * 0.3; path(ctx, sh * 0.8); ctx.fillStyle = layer.image.frameColor || '#FFFFFF'; ctx.fill(); ctx.restore();
+        ctx.save(); path(ctx, sh * 0.8 + bw); ctx.clip(); const sc = Math.max(w / img.width, h / img.height); ctx.drawImage(img, (w - img.width * sc) / 2, (h - img.height * sc) / 2, img.width * sc, img.height * sc); ctx.restore();
+        ctx.save(); path(ctx, sh * 0.8); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.stroke(); ctx.restore();
+      } else if (img) {
         ctx.drawImage(img, 0, 0, w, h);
         if (layer.image.bgKey && SD.prodraw) { // v2: white image-model background → transparent
           const id = ctx.getImageData(0, 0, w, h);
@@ -100,7 +106,7 @@
   function textLayout(layer) {
     const t = layer.text;
     const meas = U.makeCanvas(8, 8).getContext('2d');
-    const fontStr = `${t.italic ? 'italic ' : ''}${t.bold ? '700' : '400'} ${t.size}px "${t.font}"`;
+    const fontStr = `${t.italic ? 'italic ' : ''}${t.weight || (t.bold ? '700' : '400')} ${t.size}px "${t.font}", "Kalam", "Baloo 2", sans-serif`;
     meas.font = fontStr;
     const lines = String(t.content || ' ').split('\n');
     let maxW = 1;
@@ -109,7 +115,7 @@
     lines.forEach((line, li) => {
       let x = 0;
       const chars = [];
-      for (const ch of line) {
+      for (const ch of (SD.textfx ? SD.textfx.units(line) : Array.from(line))) {
         const w0 = meas.measureText(ch).width;
         chars.push({ ch, x, w: w0 });
         x += w0 + spacing;
@@ -120,7 +126,18 @@
     });
     const lh = t.size * (t.lineH || 1.25);
     const pad = Math.ceil(t.size * 0.16) + 6;
-    return { laid, fontStr, lh, maxW, pad, w: maxW + pad * 2, h: lines.length * lh + pad * 2, totalChars: laid.reduce((a, l) => a + l.chars.length, 0) };
+    // v3: absolute unit positions (content px) shared by every text style
+    const units = [];
+    for (const line of laid) {
+      let x0 = pad;
+      if (t.align === 'center') x0 = pad + (maxW - line.w) / 2;
+      else if (t.align === 'right') x0 = pad + (maxW - line.w);
+      line.x0 = x0; line.baseY = pad + t.size * 0.82 + line.li * lh;
+      let prevSpace = true;
+      line.units = line.chars.map((c, k) => { const u = { s: c.ch, x: x0 + c.x, w: c.w, baseY: line.baseY, li: line.li, wordStart: prevSpace && !/^\s+$/.test(c.ch), lineStart: k === 0 }; prevSpace = /^\s+$/.test(c.ch); return u; });
+      units.push(...line.units);
+    }
+    return { laid, units, fontStr, lh, maxW, pad, w: maxW + pad * 2, h: lines.length * lh + pad * 2, totalChars: laid.reduce((a, l) => a + l.chars.length, 0) };
   }
 
   function renderTextContent(ctx, layer, w, h) {
@@ -130,13 +147,7 @@
     ctx.font = L.fontStr;
     ctx.fillStyle = t.color;
     ctx.textBaseline = 'alphabetic';
-    for (const line of L.laid) {
-      let x0 = L.pad;
-      if (t.align === 'center') x0 = L.pad + (L.maxW - line.w) / 2;
-      else if (t.align === 'right') x0 = L.pad + (L.maxW - line.w);
-      const y = L.pad + t.size * 0.82 + line.li * L.lh;
-      for (const ch of line.chars) ctx.fillText(ch.ch, x0 + ch.x, y);
-    }
+    for (const u of L.units) ctx.fillText(u.s, u.x, u.baseY);
   }
 
   function renderDrawingContent(ctx, layer) {
@@ -174,6 +185,16 @@
     const a = layer.anim;
     const plan = { content, strokes: [], totalLen: 0, dabs: null, tiles: null, text: null, w: content.width, h: content.height };
     const style = a.style;
+
+    if (useTfx(layer)) {
+      // v3 text animation engine (textfx.js): handwriting, write-on, kinetic word styles, highlighter band
+      const L = textLayout(layer);
+      plan.text = L; plan.accentStrokes = underlineStrokes(plan, layer);
+      if (layer.text.underline === 'sweep') plan.band = SD.textfx.buildBand(layer, L, layer.text.hlColor || '#FFE45C', layer.text.hlAlpha ?? 0.5);
+      plan.tfx = style === 'pro' ? 'handwrite' : style;
+      if (plan.tfx === 'handwrite') plan.hw = SD.textfx.buildHandwrite(layer, L);
+      return plan;
+    }
 
     if (usePro(layer)) {
       // v2 PRO draw-on: outline traced by one moving tip, then colour-in (see prodraw.js)
@@ -258,6 +279,34 @@
     return plan;
   }
 
+  const TFX = new Set(['handwrite', 'pro', 'writeon', 'wordpop', 'wordslide', 'scalein', 'maskwipe']);
+  function useTfx(layer) { return !!(SD.textfx && layer.type === 'text' && layer.anim && !layer.anim.legacy && TFX.has(layer.anim.style)); }
+  function accentHas(plan) { return !!(plan.band || (plan.accentStrokes && plan.accentStrokes.length)); }
+  function renderTfx(layer, plan, q, ctx) {
+    const F = SD.textfx, L = plan.text;
+    switch (plan.tfx) {
+      case 'handwrite': return F.renderHandwrite(plan.hw, plan.content, q, ctx);
+      case 'writeon': return F.renderWriteOn(layer, L, plan.content, q, ctx, plan);
+      case 'wordpop': case 'wordslide': F.renderWords(plan.tfx, layer, L, plan.content, q, ctx, plan); return null;
+      case 'scalein': F.renderScaleIn(layer, L, plan.content, q, ctx); return null;
+      case 'maskwipe': F.renderMaskWipe(layer, L, plan.content, q, ctx, layer.text.barColor || layer.text.hlColor); return null;
+    }
+    ctx.drawImage(plan.content, 0, 0); return null;
+  }
+  function tfxTip(layer, plan, p) {
+    const wp = accentHas(plan) ? 1 - ACCENT_PORTION : 1;
+    if (p < wp) { const q = p / wp; if (plan.tfx === 'handwrite') return SD.textfx.tipHandwrite(plan.hw, q); if (plan.tfx === 'writeon') return SD.textfx.tipWriteOn(layer, plan.text, q, plan); return null; }
+    const ap = U.clamp((p - wp) / ACCENT_PORTION, 0, 1);
+    if (ap <= 0 || ap >= 1) return null;
+    if (plan.band) return SD.textfx.bandTip(plan.band, ap);
+    const ac = accentPlan(layer, plan); return headAt(ac, ap * ac.totalLen);
+  }
+  function drawTfxFinal(layer, plan, ctx) {
+    if (plan.band) SD.textfx.drawBand(plan.band, ctx, 1);
+    ctx.drawImage(plan.content, 0, 0);
+    drawAccentFull(layer, plan, ctx);
+  }
+
   /** layers drawn by the v2 PRO engine: style "pro" (images/raster), and text "handwrite" */
   function usePro(layer) {
     if (!SD.prodraw || !layer.anim) return false;
@@ -269,7 +318,7 @@
 
   function underlineStrokes(plan, layer) {
     const t = layer.text;
-    if (!t || t.underline === 'none') return [];
+    if (!t || t.underline === 'none' || t.underline === 'sweep') return [];
     const L = plan.text;
     const y = L.h - L.pad * 0.5;
     const pts = [];
@@ -571,6 +620,17 @@
       return {};
     },
 
+    /* v3 text engine: animate, then the accent (underline / highlighter band) with the hand */
+    tfx(layer, plan, p, ctx) {
+      const has = accentHas(plan), wp = has ? 1 - ACCENT_PORTION : 1;
+      if (p < wp || !has) { const h = renderTfx(layer, plan, U.clamp(p / wp, 0, 1), ctx); return h ? { head: h } : {}; }
+      const ap = U.clamp((p - wp) / ACCENT_PORTION, 0, 1);
+      let h = null;
+      if (plan.band) { h = SD.textfx.drawBand(plan.band, ctx, ap); ctx.drawImage(plan.content, 0, 0); }
+      else { ctx.drawImage(plan.content, 0, 0); ctx.drawImage(paintAccentTo(layer, plan, ap), 0, 0); if (ap < 1) h = headAt(accentPlan(layer, plan), ap * accentPlan(layer, plan).totalLen); }
+      return h && ap < 1 ? { head: h } : {};
+    },
+
     handwrite(layer, plan, p, ctx) { return plan.pro ? styles.pro(layer, plan, p, ctx) : styles.draw(layer, plan, p, ctx); },
 
     /* v2 PRO: outline by one moving pen, pen lifts between strokes, then colour-in rows (text: writes letter by letter) */
@@ -848,6 +908,7 @@
     dots: { name: 'Dot paper', color: '#fdfcf9', ink: '#222831', dots: 'rgba(80,120,200,.25)' },
     ruled: { name: 'Ruled', color: '#fdfcf9', ink: '#222831', ruled: 'rgba(80,120,200,.22)' },
     color: { name: 'Custom', color: '#f7f3ea', ink: '#222831' },
+    studio: { name: 'Studio board', color: '#E8E8E6', ink: '#1A1A1A' },
   };
 
   function sceneBgColor(scene) {
@@ -876,7 +937,7 @@
   function backgroundCanvas(project, scene) {
     const bgt = scene.background.texture;
     const tex = bgt ? textureSync(bgt) : null;
-    const key = [project.canvas.width, project.canvas.height, scene.background.type, scene.background.color, bgt || '', tex ? 1 : 0, scene.background.vignette || 0].join('|');
+    const key = [project.canvas.width, project.canvas.height, scene.background.type, scene.background.color, bgt || '', tex ? 1 : 0, scene.background.vignette || 0, scene.background.light || 0].join('|');
     if (scene._bg && scene._bgKey === key) return scene._bg;
     const cw = project.canvas.width, ch = project.canvas.height;
     const c = U.makeCanvas(cw, ch);
@@ -901,9 +962,34 @@
       const dw = tex.naturalWidth * sc, dh = tex.naturalHeight * sc;
       ctx.drawImage(tex, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
     }
+    if (type === 'studio' && !tex) paintStudio(ctx, cw, ch);
+    if (scene.background.light) studioLight(ctx, cw, ch, U.clamp(scene.background.light, 0, 1.5));
     if (scene.background.vignette) vignette(ctx, cw, ch, `rgba(0,0,0,${U.clamp(scene.background.vignette, 0, 1) * 0.5})`);
     scene._bg = c; scene._bgKey = key;
     return c;
+  }
+  /* v3 studio board: soft marker ghosting + fine grain (deterministic raster noise, no shapes) */
+  function paintStudio(ctx, w, h) {
+    const rnd = U.mulberry32(17);
+    const sm = U.makeCanvas(14, 8), sx = sm.getContext('2d'), id = sx.createImageData(14, 8);
+    for (let i = 0; i < 14 * 8; i++) { const v = 128 + (rnd() - 0.5) * 60; id.data[i * 4] = id.data[i * 4 + 1] = id.data[i * 4 + 2] = v; id.data[i * 4 + 3] = 255; }
+    sx.putImageData(id, 0, 0);
+    ctx.save(); ctx.globalAlpha = 0.07; ctx.globalCompositeOperation = 'overlay'; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(sm, 0, 0, w, h); ctx.restore();
+    const gw = 512, gh = 512, g = U.makeCanvas(gw, gh), gx = g.getContext('2d'), gd = gx.createImageData(gw, gh);
+    for (let i = 0; i < gw * gh; i++) { const v = 128 + (rnd() - 0.5) * 34; gd.data[i * 4] = gd.data[i * 4 + 1] = gd.data[i * 4 + 2] = v; gd.data[i * 4 + 3] = 255; }
+    gx.putImageData(gd, 0, 0);
+    ctx.save(); ctx.globalAlpha = 0.09; ctx.globalCompositeOperation = 'overlay'; ctx.fillStyle = ctx.createPattern(g, 'repeat'); ctx.fillRect(0, 0, w, h); ctx.restore();
+  }
+  /* v3 lighting: off-centre key light + soft studio falloff to the edges (works on any board) */
+  function studioLight(ctx, w, h, k) {
+    ctx.save();
+    const g = ctx.createRadialGradient(w * 0.44, h * 0.36, 0, w * 0.44, h * 0.36, Math.max(w, h) * 0.75);
+    g.addColorStop(0, `rgba(255,255,255,${0.22 * k})`); g.addColorStop(0.45, `rgba(255,255,255,${0.06 * k})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.globalCompositeOperation = 'soft-light'; ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    const v = ctx.createRadialGradient(w * 0.46, h * 0.42, Math.min(w, h) * 0.25, w * 0.5, h * 0.5, Math.hypot(w, h) * 0.62);
+    v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, `rgba(40,40,46,${0.26 * k})`);
+    ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = v; ctx.fillRect(0, 0, w, h);
+    ctx.restore();
   }
   function drawGrid(ctx, w, h, step, color, mode, lw = 1) {
     if (mode === 'chalk') return;
@@ -978,6 +1064,15 @@
     if (layer.type === 'audio') return U.clamp(layer.duration || (layer.audio && layer.audio.mediaDuration) || 1, 0.1, 600);
     const plan = planFor(project, layer);
     const a = layer.anim;
+    if (plan.tfx) {
+      const acc = accentHas(plan) ? 1 / (1 - ACCENT_PORTION) : 1, n = plan.text ? plan.text.totalChars : 10;
+      let base = 0.9;
+      if (plan.tfx === 'handwrite') base = plan.hw.natural;
+      else if (plan.tfx === 'writeon') base = 0.3 + n * 0.055;
+      else if (plan.tfx === 'wordpop' || plan.tfx === 'wordslide') base = 0.35 + (plan.text.units.filter((u) => u.wordStart).length) * 0.22;
+      else if (plan.tfx === 'maskwipe') base = 1.0;
+      return U.clamp(base * acc, 0.4, 20);
+    }
     if (a.style === 'typewriter') return U.clamp((plan.text ? plan.text.totalChars : 10) / 9, 0.6, 30);
     if (a.style === 'fade' || a.style === 'pop' || a.style === 'none') return a.style === 'none' ? 0.01 : 0.8;
     if (a.style === 'slide' || a.style === 'rise') return 1.1;
@@ -1001,7 +1096,7 @@
      One hand per scene. While a layer draws, its tool tip is pinned to the drawing tip (rotation wobble and a
      lagging lean pivot ABOUT the tip, so it never leaves the line). Between close draws it glides lifted to the
      next start; across longer gaps it exits back along its forearm and re-enters from off-frame. */
-  const DRAW_STYLES = new Set(['draw', 'drawfill', 'chalk', 'sketch', 'handwrite', 'pro', 'scan', 'chunks', 'spiral', 'radial', 'wipe', 'slide']);
+  const DRAW_STYLES = new Set(['draw', 'drawfill', 'chalk', 'sketch', 'handwrite', 'writeon', 'pro', 'scan', 'chunks', 'spiral', 'radial', 'wipe', 'slide']);
   function handIdFor(scene, layer) {
     const a = layer.anim;
     const id = !a || a.hand === 'inherit' || !a.hand ? (scene.defaultHand || 'hand1') : a.hand;
@@ -1030,7 +1125,8 @@
     const a = layer.anim, plan = planFor(project, layer);
     const p = U.applyEase(a.easing, p0);
     let h = null;
-    if (plan.pro) {
+    if (plan.tfx) h = tfxTip(layer, plan, p);
+    else if (plan.pro) {
       const hasAccent = layer.type === 'text' && plan.accentStrokes && plan.accentStrokes.length;
       const wp = hasAccent ? 1 - ACCENT_PORTION : 1;
       if (p < wp) { const tp = SD.prodraw.tipAt(plan.pro, p / wp); if (tp) h = { x: tp.x, y: tp.y, down: tp.down, lift: tp.lift }; }
@@ -1086,7 +1182,12 @@
       const H0 = (id) => SD.assets.getHandSync(id, ch > cw);
       if (prev && next && next.hand === prev.hand && next.t0 - prev.t1 <= GLIDE) {
         const a = segTip(project, prev, prev.t1, -1), b = segTip(project, next, next.t0, 1);
-        if (a && b) { const u = U.smoothstep(U.clamp((t - prev.t1) / Math.max(0.01, next.t0 - prev.t1), 0, 1)); pose = { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, lift: Math.sin(Math.PI * u), lean: 0 }; hid = prev.hand; }
+        if (a && b) {
+          const u = U.smoothstep(U.clamp((t - prev.t1) / Math.max(0.01, next.t0 - prev.t1), 0, 1));
+          // lifted glide on a gentle arc (a real hand never travels in a ruler-straight line)
+          const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, arc = Math.min(d * 0.14, ch * 0.05) * Math.sin(Math.PI * u);
+          pose = { x: a.x + dx * u + (dy / d) * arc, y: a.y + dy * u - (dx / d) * arc * (dx >= 0 ? 1 : -1), lift: Math.sin(Math.PI * u), lean: 0 }; hid = prev.hand;
+        }
       }
       if (!pose && next && t >= next.t0 - ENTER) {
         const b = segTip(project, next, next.t0, 1); const Hn = H0(next.hand);
@@ -1094,7 +1195,7 @@
       }
       if (!pose && prev && t <= prev.t1 + EXIT) {
         const a = segTip(project, prev, prev.t1, -1); const Hp = H0(prev.hand);
-        if (a && Hp) { const r = handRest(Hp.conf, a, cw, ch, handReach(Hp, cw, ch)); const u = U.applyEase('easeIn', (t - prev.t1) / EXIT); pose = { x: a.x + (r.x - a.x) * u, y: a.y + (r.y - a.y) * u, lift: 0.6 * u, lean: 0 }; hid = prev.hand; }
+        if (a && Hp) { const r = handRest(Hp.conf, a, cw, ch, handReach(Hp, cw, ch)); const u = U.applyEase('easeIn', U.clamp((t - prev.t1 - 0.1) / (EXIT - 0.1), 0, 1)); /* short dwell, then away */ pose = { x: a.x + (r.x - a.x) * u, y: a.y + (r.y - a.y) * u, lift: 0.6 * u, lean: 0 }; hid = prev.hand; }
       }
     }
     if (!pose || !hid) return;
@@ -1103,8 +1204,9 @@
     drawHand(ctx, H, pose, t, cw, ch);
   }
   function isPhotoHand(H) { return !!(H.conf && (H.conf.photo || H.conf.kind)); }
+  let HAND_SCALE = 1;
   function handReach(H, cw, ch) {
-    if (isPhotoHand(H)) return Math.min(cw, ch) * (H.conf.reachFrac || 0.62);
+    if (isPhotoHand(H)) return Math.min(cw, ch) * (H.conf.reachFrac || 0.62) * HAND_SCALE;
     return ch * 1.0667;
   }
   /** cached photo-hand sprite: forearm faded out, soft drop shadow */
@@ -1188,7 +1290,7 @@
     if (exitP > 0) applyExit(layer, plan, exitP, ctx);
 
     let head = null;
-    const styleFn = styles[a.style] || styles.draw;
+    const styleFn = plan.tfx ? styles.tfx : (styles[a.style] || styles.draw);
     if (t < start) {
       // edit-mode ghost: show where the not-yet-animated layer will land
       if (opts.editMode) {
@@ -1200,6 +1302,7 @@
     }
     if (p >= 1) {
       // steady state: if a "strokes only" style, keep strokes as the still
+      if (plan.tfx) { drawTfxFinal(layer, plan, ctx); ctx.restore(); return null; }
       if (plan.pro) SD.prodraw.render(plan.pro, 1, ctx);
       else if (plan.annotate) ctx.drawImage(plan.content, 0, 0);
       else if ((a.style === 'draw' || a.style === 'handwrite') && !a.fillReveal) ctx.drawImage(drawStrokesTo(layer, plan, plan.totalLen), 0, 0);
@@ -1238,6 +1341,7 @@
   /** full scene frame at scene-local time t */
   function renderSceneFrame(project, sceneIdx, t, ctx, opts = {}) {
     const scene = project.scenes[sceneIdx];
+    HAND_SCALE = U.clamp(project.handScale || 1, 0.4, 1.6);
     const cw = project.canvas.width, ch = project.canvas.height;
     ctx.save();
     ctx.clearRect(0, 0, cw, ch);
@@ -1301,9 +1405,37 @@
       const B = frameCanvasOf(project, idx, local, project._transB ? project._transB : (project._transB = U.makeCanvas(cw, ch)));
       ctx.clearRect(0, 0, cw, ch);
       const type = tr.type;
-      if (type === 'fade' || type === 'erase') {
+      if (type === 'fade') {
         ctx.globalAlpha = 1; ctx.drawImage(A, 0, 0);
         ctx.globalAlpha = p; ctx.drawImage(B, 0, 0); ctx.globalAlpha = 1;
+      } else if (type === 'erase') {
+        // v3: a board eraser zig-zags across and wipes the old board away to reveal the new one
+        const M = project._trM || (project._trM = U.makeCanvas(cw, ch)), mx = M.getContext('2d');
+        const C = project._trC || (project._trC = U.makeCanvas(cw, ch)), cx = C.getContext('2d');
+        const rows = 4, pts = [];
+        for (let r = 0; r < rows; r++) { const y = ch * (r + 0.5) / rows; const l = -cw * 0.1, rr = cw * 1.1; if (r % 2) pts.push([rr, y - ch * 0.04], [l, y + ch * 0.04]); else pts.push([l, y - ch * 0.04], [rr, y + ch * 0.04]); }
+        const segL = []; let tot = 0; for (let k = 1; k < pts.length; k++) { const L = Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]); segL.push(L); tot += L; }
+        mx.clearRect(0, 0, cw, ch); mx.strokeStyle = '#fff'; mx.lineCap = 'round'; mx.lineJoin = 'round'; mx.lineWidth = ch / rows * 1.35;
+        mx.filter = 'blur(' + Math.round(ch / 60) + 'px)';
+        let left = tot * U.clamp(local / tr.duration * 1.05, 0, 1); mx.beginPath(); mx.moveTo(pts[0][0], pts[0][1]);
+        for (let k = 1; k < pts.length && left > 0; k++) { const f = Math.min(1, left / segL[k - 1]); mx.lineTo(pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * f, pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * f); left -= segL[k - 1]; }
+        mx.stroke(); mx.filter = 'none';
+        cx.globalCompositeOperation = 'source-over'; cx.clearRect(0, 0, cw, ch); cx.drawImage(B, 0, 0); cx.globalCompositeOperation = 'destination-in'; cx.drawImage(M, 0, 0); cx.globalCompositeOperation = 'source-over';
+        ctx.drawImage(A, 0, 0); ctx.drawImage(C, 0, 0);
+      } else if (type === 'pan-left' || type === 'pan-up' || type === 'whip') {
+        // v3: the camera pans across one long board (slight pull-back mid-move); whip = fast pan with motion blur
+        const whip = type === 'whip', up = type === 'pan-up';
+        const q = whip ? (local / tr.duration < 0.5 ? 16 * Math.pow(local / tr.duration, 5) : 1 - Math.pow(-2 * local / tr.duration + 2, 5) / 2) : p;
+        const z = 1 - (whip ? 0.03 : 0.07) * Math.sin(Math.PI * q);
+        const vel = whip ? Math.abs(Math.cos(Math.PI * (local / tr.duration - 0.5))) : 0;
+        const n = whip ? 6 : 1;
+        for (let k = 0; k < n; k++) {
+          const qq = U.clamp(q - k * 0.018 * vel, 0, 1);
+          ctx.save(); ctx.globalAlpha = n > 1 ? (k === 0 ? 1 : 0.22) : 1;
+          ctx.translate(cw / 2, ch / 2); ctx.scale(z, z); ctx.translate(-cw / 2, -ch / 2);
+          if (up) { ctx.drawImage(A, 0, -ch * qq); ctx.drawImage(B, 0, ch * (1 - qq)); } else { ctx.drawImage(A, -cw * qq, 0); ctx.drawImage(B, cw * (1 - qq), 0); }
+          ctx.restore();
+        }
       } else if (type.startsWith('wipe')) {
         ctx.drawImage(A, 0, 0);
         ctx.save(); ctx.beginPath();
@@ -1388,7 +1520,7 @@
   SD.engine = {
     defaultAnim, BG_DEFS, sceneBgColor, backgroundCanvas,
     layerContent, planFor, estimateDuration,
-    evalCamera, autoCamera, preloadTextures, layerTip, drawCaptions, usePro,
+    evalCamera, autoCamera, preloadTextures, layerTip, drawCaptions, usePro, useTfx,
     contentEnd, sceneDuration, sceneStarts, projectDuration, timeToScene,
     syncAudio, stopAllAudio,
     renderSceneFrame, renderProjectFrame, renderLayer, localToWorld,

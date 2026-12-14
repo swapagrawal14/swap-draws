@@ -6,11 +6,11 @@
   const SD = (window.SD = window.SD || {});
   const U = SD.util;
 
-  const STYLES = ['pro', 'draw', 'drawfill', 'chalk', 'sketch', 'handwrite', 'typewriter', 'scan', 'chunks', 'spiral', 'radial', 'wipe', 'fade', 'pop', 'slide', 'rise', 'none'];
+  const STYLES = ['pro', 'writeon', 'wordpop', 'wordslide', 'scalein', 'maskwipe', 'draw', 'drawfill', 'chalk', 'sketch', 'handwrite', 'typewriter', 'scan', 'chunks', 'spiral', 'radial', 'wipe', 'fade', 'pop', 'slide', 'rise', 'none'];
   const EXITS = ['none', 'fade', 'shrink', 'slide', 'dissolve', 'erase'];
   const DIRS = ['ltr', 'rtl', 'ttb', 'btt', 'center', 'random'];
   const EASES = ['linear', 'easeIn', 'easeOut', 'easeInOut', 'bounceSoft'];
-  const TRANSITIONS = ['none', 'fade', 'erase', 'zoom', 'wipe-left', 'wipe-right', 'wipe-up', 'wipe-down', 'slide-left', 'slide-right', 'slide-up', 'slide-down'];
+  const TRANSITIONS = ['none', 'fade', 'erase', 'pan-left', 'pan-up', 'whip', 'zoom', 'wipe-left', 'wipe-right', 'wipe-up', 'wipe-down', 'slide-left', 'slide-right', 'slide-up', 'slide-down'];
   const HANDS = ['inherit', 'none', 'hand1', 'hand2', 'hand3', 'hand4'];
   const handOk = (h) => HANDS.includes(h) || !!(SD.assets && SD.assets.HANDS && SD.assets.HANDS[h] && !SD.assets.HANDS[h].none);
   const ANNOTATE_KINDS = ['arrow', 'ring', 'circle', 'ellipse', 'underline', 'highlight', 'highlighter', 'tick', 'check', 'cross', 'bracket', 'box', 'rect'];
@@ -19,6 +19,7 @@
   /** caption style for a preset (karaoke, styled like the board) */
   function captionStyleFor(pr, over) {
     const st = { preset: 'bold', pop: 0.05 }; // small pop: a big one eats the word gaps
+    if (pr && pr.caption && pr.caption.preset) return Object.assign({ preset: pr.caption.preset }, over || {});
     if (pr && pr.caption) {
       const c = pr.caption;
       // rough display faces (Permanent Marker…) break up under a caption outline: keep the clean bold caption face for those
@@ -30,7 +31,7 @@
     }
     return Object.assign(st, over || {});
   }
-  const FONTS = ['Caveat', 'Patrick Hand', 'Permanent Marker', 'Shadows Into Light Two', 'Kalam', 'Nunito', 'DM Sans', 'Merriweather', 'Space Mono'];
+  const FONTS = SD.assets && SD.assets.UI_FONTS ? SD.assets.UI_FONTS.map((f) => f.family) : ['Caveat', 'Patrick Hand', 'Permanent Marker', 'Shadows Into Light Two', 'Kalam', 'Nunito', 'DM Sans', 'Merriweather', 'Space Mono'];
 
   const fail = (msg) => { throw new Error(msg); };
   const camelize = (s) => String(s).replace(/[-_ ]([a-z])/g, (_, c) => c.toUpperCase());
@@ -48,12 +49,21 @@
   const sizeN = (v, total, dfltFrac) => (!num(v) ? total * dfltFrac : (Math.abs(v) <= 1 ? v * total : v));
 
   /* ───────── v3 title / end cards ───────── */
+  /** v3 title treatment: optional kicker (small accent caps) → title (hand-lettered, highlighter swept under it)
+      → subtitle; motion: handwrite (default) | wordpop | wordslide | scalein | maskwipe | typewriter | writeon */
+  function titleLayers(tc, y0) {
+    if (typeof tc === 'string') tc = { title: tc };
+    const motion = tc.motion || tc.style || 'handwrite', accent = tc.accent || 'sweep', out = [];
+    const sub = !!tc.subtitle, kick = !!tc.kicker;
+    const yT = num0(tc.y, y0 != null ? y0 : (sub ? 0.44 : 0.48));
+    if (kick) out.push({ type: 'text', name: 'Kicker', role: 'label', accent: true, text: String(tc.kicker).toUpperCase(), size: tc.kickerSize || 0.042, y: yT - (tc.size || 0.12) * 0.95, style: motion === 'handwrite' ? 'wordslide' : motion, spacing: 3 });
+    out.push({ type: 'text', name: tc.name || 'Title', role: 'title', text: String(tc.title || 'Title'), size: tc.size || 0.12, y: yT, style: motion, underline: accent === 'underline' ? 'line' : (accent === 'none' ? 'none' : accent), hlColor: tc.hlColor, font: tc.font });
+    if (sub) out.push({ type: 'text', name: 'Subtitle', role: 'body', text: String(tc.subtitle), size: tc.subSize || 0.055, bold: false, y: yT + (tc.size || 0.12) * 1.15, style: motion === 'handwrite' ? 'handwrite' : 'wordslide' });
+    return out;
+  }
   function titleCardScene(tc, pr) {
     if (typeof tc === 'string') tc = { title: tc };
-    const layers = [{ type: 'text', name: 'Title', role: 'title', text: String(tc.title || 'Title'), size: tc.size || 0.13, y: tc.subtitle ? 0.42 : 0.48, style: 'handwrite' }];
-    layers.push({ type: 'annotate', kind: 'underline', target: 'Title', style: 'straight', gap: 6 });
-    if (tc.subtitle) layers.push({ type: 'text', name: 'Subtitle', role: 'body', text: String(tc.subtitle), size: tc.subSize || 0.065, bold: false, y: 0.64, style: 'handwrite' });
-    return { name: 'Title card', preset: tc.preset, hold: num0(tc.hold, 1.0), transition: { type: 'fade', duration: 0.6 }, autoCamera: false, drift: 1, layers };
+    return { name: 'Title card', preset: tc.preset, hold: num0(tc.hold, 1.0), transition: tc.transition || { type: 'fade', duration: 0.6 }, autoCamera: false, drift: 1, layers: titleLayers(tc) };
   }
   function endCardScene(ec, pr) {
     const brand = pr && pr.brand;
@@ -73,7 +83,7 @@
   async function buildProject(spec, warn) {
     const S = SD.state, E = SD.engine;
     // every font face a text layer or caption may use must be loaded BEFORE measuring (else canvas falls back to serif)
-    try { await Promise.race([Promise.all(FONTS.flatMap((f) => ['400', '700'].map((w) => document.fonts.load(`${w} 40px "${f}"`)))), new Promise((r) => setTimeout(r, 4000))]); } catch (e) { /* offline fallback */ }
+    try { await Promise.race([Promise.all(FONTS.flatMap((f) => SD.assets.fontWeights(f).concat(['400', '700']).map((w) => document.fonts.load(`${w} 40px "${f}"`, 'aक')))), new Promise((r) => setTimeout(r, 5000))]); } catch (e) { /* offline fallback */ }
     const V3 = (+spec.swapdraws || 1) >= 3; // schema v3: pro defaults (keyed images drawn with "pro", photo hands…)
     const name = typeof spec.name === 'string' && spec.name.trim() ? spec.name.trim().slice(0, 80) : 'JSON storyboard';
 
@@ -143,7 +153,7 @@
       const role = ['title', 'label', 'body'].includes(o.role) ? o.role : 'body';
       const pf = PR && PR.fonts ? PR.fonts[role] : null;
       if (pf && !o.font) o = { ...o, font: pf.family, bold: o.bold != null ? o.bold : pf.weight >= 600 };
-      if (PR && !o.color && !o.ink) o = { ...o, color: o.accent ? PR.accents.marker : PR.ink };
+      if (PR && !o.color && !o.ink) { const rc = PR.roleColors && PR.roleColors[role]; o = { ...o, color: o.accent || rc === 'accent' ? PR.accents.marker : (rc || PR.ink) }; }
       const l = S.baseLayer('text', 0, 0, 40, 20, o.name || 'Text');
       l.text = {
         content: String(o.text ?? o.content ?? ''),
@@ -154,8 +164,13 @@
         align: ['left', 'center', 'right'].includes(o.align) ? o.align : 'center',
         lineH: num(o.lineH) ? U.clamp(o.lineH, 0.8, 3) : 1.25,
         spacing: num(o.spacing) ? o.spacing : 0,
-        underline: ['none', 'line', 'squiggle', 'highlight'].includes(o.underline) ? o.underline : 'none',
+        underline: ['none', 'line', 'squiggle', 'highlight', 'sweep'].includes(o.underline) ? o.underline : 'none',
       };
+      if (num(o.weight)) l.text.weight = String(o.weight);
+      if (typeof o.hlColor === 'string' || typeof o.highlighter === 'string') l.text.hlColor = String(o.hlColor || o.highlighter);
+      else if (l.text.underline === 'sweep' && PR) l.text.hlColor = PR.accents.highlighter;
+      if (num(o.hlAlpha)) l.text.hlAlpha = U.clamp(o.hlAlpha, 0.1, 1);
+      if (typeof o.barColor === 'string') l.text.barColor = o.barColor;
       let L = E.textLayout(l);
       if (V3 && o.fit !== false) { // v3: text auto-fits the canvas (no more off-canvas titles)
         const maxW = CW * (num(o.maxWidth) ? U.clamp(o.maxWidth, 0.1, 1) : 0.9);
@@ -214,8 +229,9 @@
       } catch (e) { warn.push(`layer ${idx}: image could not be loaded (${e.message || 'fetch failed'}) — skipped`); return null; }
       const m = Math.min(CW * 0.6 / reg.width, CH * 0.6 / reg.height, 1.5);
       const l = S.baseLayer('image', 0, 0, Math.round(reg.width * m), Math.round(reg.height * m), o.name || 'Image');
-      l.image = { assetId: reg.id, nw: reg.width, nh: reg.height, bgKey: o.bgKey != null ? !!o.bgKey : V3 };
-      l.anim.style = o.style || (V3 ? 'pro' : 'drawfill');
+      l.image = { assetId: reg.id, nw: reg.width, nh: reg.height, bgKey: o.bgKey != null ? !!o.bgKey : (V3 && !o.frame) };
+      if (['circle', 'card'].includes(o.frame)) { l.image.frame = o.frame; if (typeof o.frameColor === 'string') l.image.frameColor = o.frameColor; if (o.frame === 'circle') { const m0 = Math.min(l.w, l.h); l.w = l.h = m0; } }
+      l.anim.style = o.style || (l.image.frame ? 'pop' : (V3 ? 'pro' : 'drawfill'));
       // dark boards: the bold black outline is redrawn in the board's ink (chalk-white etc.), fills keep their colours
       if (PR && o.inkColor == null && !o.inkMode && isDarkHex(PR.background.color)) l.anim.inkColor = PR.ink;
       return l;
@@ -324,6 +340,9 @@
       return l;
     };
 
+    // captions words first: scenes can anchor layers to spoken words
+    let WORDS = [];
+    if (spec.captions && SD.captions) { try { const c0 = spec.captions; WORDS = SD.captions.normalize(Array.isArray(c0) ? c0 : (typeof c0 === 'string' ? c0 : (c0.words || c0.srt || []))); } catch (e) { WORDS = []; } }
     // scenes
     let layerCount = 0;
     for (let si = 0; si < scenesIn.length; si++) {
@@ -332,7 +351,8 @@
       PR = ss.preset != null ? (presetOf(ss.preset) || (warn.push(`scene ${si + 1}: unknown preset "${ss.preset}"`), PR0)) : PR0;
       if (PR) {
         scene.preset = PR.id;
-        scene.background = { type: PR.background.fallbackType === 'color' ? 'color' : PR.background.fallbackType, color: PR.background.color, texture: PR.background.texture, vignette: PR.paper ? PR.paper.vignette * 0.6 : 0 };
+        scene.background = { type: PR.background.fallbackType === 'color' ? 'color' : PR.background.fallbackType, color: PR.background.color, texture: PR.background.texture || undefined, vignette: PR.paper ? PR.paper.vignette * 0.6 : 0, light: PR.background.light || 0 };
+        if (!scene.background.texture) delete scene.background.texture;
       }
       // background: 'chalk' | '#1e2622' | {type:'chalk'} | {color:'#1e2622'}
       let bg = typeof ss.background === 'string' ? ss.background : (ss.background || {});
@@ -340,7 +360,8 @@
       if (ss.background != null) {
         const bo = typeof ss.background === 'object' ? ss.background : {};
         if (typeof bo.texture === 'string') { scene.background.texture = bo.texture; scene.background.vignette = num(bo.vignette) ? bo.vignette : 0; }
-        else { delete scene.background.texture; scene.background.vignette = 0; }
+        else if (bo.light == null) { delete scene.background.texture; scene.background.vignette = 0; }
+        if (num(bo.light)) scene.background.light = U.clamp(bo.light, 0, 1.5);
       }
       if (bg.type) { if (E.BG_DEFS[bg.type]) scene.background.type = bg.type; else warn.push(`scene ${si + 1}: unknown background "${bg.type}" → white`); }
       if (bg.color && bg.color !== 'auto') { scene.background.type = 'color'; scene.background.color = String(bg.color); }
@@ -355,10 +376,28 @@
         scene.camera.keys = ss.camera.keys.filter((k) => num(k.t)).map((k) => ({ t: U.clamp(k.t, 0, 3600), x: num(k.x) ? k.x : 0.5, y: num(k.y) ? k.y : 0.5, zoom: num(k.zoom) ? U.clamp(k.zoom, 0.4, 4) : 1 }));
       }
 
-      const layers = Array.isArray(ss.layers) ? ss.layers : [];
+      // v3 macros: {"type":"title"|"titlecard", title, kicker, subtitle, motion, accent, y} → text layers
+      const layers = [];
+      for (const o of (Array.isArray(ss.layers) ? ss.layers : [])) {
+        if (o && (o.type === 'title' || o.type === 'titlecard')) { const tl = titleLayers(o, num(o.y) ? o.y : null); if (num(o.delay)) tl[0].delay = o.delay; if (o.at != null) tl[0].at = o.at; layers.push(...tl); }
+        else layers.push(o);
+      }
+      // v3 word anchors: "at": "plaque" | {word, n, offset, end} → start when the voiceover says that word
+      const sceneStart = p.scenes.reduce((a, sc) => a + E.sceneDuration(p, sc), 0);
+      const anchor = (spec0) => {
+        if (!WORDS.length || spec0 == null) return null;
+        const sp = typeof spec0 === 'string' ? { word: spec0 } : spec0;
+        const want = String(sp.word || '').toLowerCase().replace(/[^\p{L}\p{N}'-]/gu, '');
+        if (!want) return null;
+        const hits = WORDS.filter((w) => w.start >= sceneStart - 0.05 && w.word.toLowerCase().replace(/[^\p{L}\p{N}'-]/gu, '').startsWith(want));
+        const h = hits[Math.min(hits.length - 1, Math.max(0, (sp.n || 1) - 1))];
+        if (!h) { warn.push(`scene ${si + 1}: anchor word "${sp.word}" not found after ${sceneStart.toFixed(2)}s`); return null; }
+        return Math.max(0, (sp.end ? h.end : h.start) + (num(sp.offset) ? sp.offset : 0) - sceneStart);
+      };
       let cursor = 0;
       for (let li = 0; li < layers.length; li++) {
-        const o = layers[li] || {};
+        let o = layers[li] || {};
+        if (o.at != null) { const ta = anchor(o.at); if (ta != null) o = { ...o, delay: Math.round(ta * 100) / 100 }; }
         let l = null;
         const type = o.type || (o.text != null ? 'text' : null);
         if (type === 'text') l = buildText(o, `${si + 1}.${li + 1}`);
@@ -382,6 +421,10 @@
         if (l.type !== 'audio') cursor = l.start + l.duration + 0.25;
         scene.layers.push(l);
         layerCount++;
+      }
+      if (ss.until != null) { // scene lasts until that word is spoken (+ pad)
+        const tu = anchor(typeof ss.until === 'string' ? { word: ss.until, end: true } : { end: true, ...ss.until });
+        if (tu != null) scene.holdAfter = U.clamp(tu + (num(ss.pad) ? ss.pad : 0.5) - E.contentEnd(scene), 0.2, 30);
       }
       const wantAuto = ss.autoCamera === true || (V3 && ss.autoCamera !== false && !(ss.camera && Array.isArray(ss.camera.keys)));
       if (wantAuto && scene.layers.length) {
@@ -429,6 +472,7 @@
     S.project.voiceover = p.voiceover || null;
     S.project.captions = captions;
     S.project.preset = PR0 ? PR0.id : null;
+    S.project.handScale = num(spec.handScale) ? U.clamp(spec.handScale, 0.4, 1.6) : (V3 ? 0.85 : 1);
     S.project.schema = V3 ? 3 : 1;
     S.project.name = name;
     S.project.activeSceneIdx = 0;
@@ -488,9 +532,9 @@
       const o = { type: l.type, name: l.name, x: px(l.x + l.w / 2, CW), y: px(l.y + l.h / 2, CH), style: l.anim.style, delay: l.start, duration: Math.round(l.duration * 100) / 100 };
       if (l.anim.inkColor) o.inkColor = l.anim.inkColor;
       if (l.anim.inkMode) o.inkMode = l.anim.inkMode;
-      if (l.type === 'image' && l.image) { o.w = px(l.w, CW); o.bgKey = !!l.image.bgKey; }
+      if (l.type === 'image' && l.image) { o.w = px(l.w, CW); o.bgKey = !!l.image.bgKey; if (l.image.frame) { o.frame = l.image.frame; o.frameColor = l.image.frameColor; } }
       if (l.anim.hand !== 'inherit') o.hand = l.anim.hand;
-      if (l.type === 'text') Object.assign(o, { text: l.text.content, font: l.text.font, size: l.text.size, color: l.text.color, bold: l.text.bold, italic: l.text.italic, align: l.text.align, underline: l.text.underline });
+      if (l.type === 'text') Object.assign(o, { text: l.text.content, font: l.text.font, size: l.text.size, color: l.text.color, bold: l.text.bold, italic: l.text.italic, align: l.text.align, underline: l.text.underline, weight: l.text.weight ? +l.text.weight : undefined, hlColor: l.text.hlColor, hlAlpha: l.text.hlAlpha, barColor: l.text.barColor, spacing: l.text.spacing || undefined, lineH: l.text.lineH !== 1.25 ? l.text.lineH : undefined, fit: false });
       if (l.type === 'icon') Object.assign(o, { icon: l.icon.iconId, color: l.icon.color, sw: l.icon.sw });
       if (l.type === 'shape') Object.assign(o, { shape: l.shape.shapeId, color: l.shape.stroke, fill: l.shape.fill, strokeWidth: l.shape.sw });
       if (l.type === 'drawing') o.strokes = l.drawing.strokes;
@@ -498,7 +542,7 @@
       return o;
     };
     const spec = {
-      swapdraws: 3, name: p.name, preset: p.preset || undefined,
+      swapdraws: 3, name: p.name, preset: p.preset || undefined, handScale: p.handScale || undefined,
       captions: p.captions ? { words: p.captions.words || undefined, srt: p.captions.srt || undefined, style: p.captions.style, opts: p.captions.opts, enabled: p.captions.enabled } : undefined,
       canvas: { aspect: p.canvas.aspect === 'custom' ? '16:9' : p.canvas.aspect, resolution: p.canvas.res },
       voiceover: p.voiceover ? {
@@ -507,7 +551,7 @@
         name: p.voiceover.name,
       } : undefined,
       scenes: p.scenes.map((s) => ({
-        name: s.name, background: { type: s.background.type, color: s.background.color, texture: s.background.texture || undefined, vignette: s.background.vignette || undefined },
+        name: s.name, background: { type: s.background.type, color: s.background.type === 'color' ? s.background.color : undefined, texture: s.background.texture || undefined, vignette: s.background.vignette || undefined, light: s.background.light || undefined },
         transition: { type: s.transition.type, duration: s.transition.duration }, hold: s.holdAfter,
         hand: s.defaultHand, preset: s.preset || undefined,
         camera: s.camera && s.camera.enabled ? { enabled: true, keys: s.camera.keys } : undefined,

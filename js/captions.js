@@ -21,6 +21,10 @@
     bold: { font: 'Nunito', weight: 900, size: 74, fill: '#FFFFFF', outline: '#000000', outlineW: 10, highlight: '#FFD94A', highlightMode: 'word', highlightBg: null, position: 'bottom', safeMargin: 0.1, bg: null, uppercase: true, lineH: 1.1, shadow: 'rgba(0,0,0,0.45)', pop: 0.12 },
     pill: { font: 'DM Sans', weight: 700, size: 54, fill: '#FFFFFF', outline: null, outlineW: 0, highlight: '#F0509A', highlightMode: 'word', highlightBg: '#FFD94A', highlightBgText: '#111111', position: 'bottom', safeMargin: 0.08, bg: 'rgba(17,17,17,0.72)', uppercase: false, lineH: 1.25 },
     marker: { font: 'Permanent Marker', weight: 400, size: 64, fill: '#222831', outline: '#FFFFFF', outlineW: 8, highlight: '#D7263D', highlightMode: 'sweep', highlightBg: null, position: 'bottom', safeMargin: 0.08, bg: null, uppercase: false, lineH: 1.2 },
+    // v3 whiteboard-pro looks (single line, sentence case)
+    pro: { font: 'Fredoka', weight: 600, size: 46, fill: '#1A1A1A', outline: null, outlineW: 0, highlight: '#FFFFFF', highlightMode: 'word', highlightBg: '#C9302C', highlightBgText: '#FFFFFF', position: 'bottom', safeMargin: 0.07, bg: null, uppercase: false, lineH: 1.2, shadow: null, glow: 'rgba(255,255,255,0.85)', maxLines: 1, maxChars: 36 },
+    sweep: { font: 'Baloo 2', weight: 800, size: 52, fill: '#FFFFFF', outline: '#1A1A1A', outlineW: 7, highlight: '#D7263D', highlightMode: 'sweep', highlightBg: null, position: 'bottom', safeMargin: 0.07, bg: null, uppercase: false, lineH: 1.15, shadow: 'rgba(0,0,0,0.25)', maxLines: 1, maxChars: 32 },
+    lower: { font: 'Inter', weight: 600, size: 40, fill: '#FFFFFF', outline: null, outlineW: 0, highlight: '#FFC857', highlightMode: 'sweep', highlightBg: null, position: 'bottom', safeMargin: 0.06, bg: 'rgba(20,22,28,0.78)', uppercase: false, lineH: 1.25, maxLines: 2, maxChars: 40 },
     minimal: { font: 'DM Sans', weight: 500, size: 46, fill: 'rgba(255,255,255,0.75)', outline: null, outlineW: 0, highlight: '#FFFFFF', highlightMode: 'sweep', highlightBg: null, position: 'bottom', safeMargin: 0.07, bg: 'rgba(0,0,0,0.5)', uppercase: false, lineH: 1.2 },
   };
   const DEF_OPTS = { maxChars: null, maxLines: 2, maxGap: 0.7, maxDur: 4.5, hold: 0.35, fadeIn: 0.12, fadeOut: 0.18, lead: 0.05 };
@@ -159,15 +163,17 @@
     const o = Object.assign({}, DEF_OPTS, opts || {});
     const words = normalize(input || []);
     let cache = { key: '', chunks: [] };
-    const chunksFor = (W, H) => {
-      const mc = o.maxChars || (W < H ? 18 : 32);
-      const key = mc + '|' + o.maxLines;
-      if (cache.key !== key) cache = { key, chunks: chunkWords(words, Object.assign({}, o, { maxChars: mc })) };
+    const chunksFor = (W, H, S) => {
+      const ml = (S && S.maxLines) || o.maxLines;
+      let mc = o.maxChars || (S && S.maxChars) || (W < H ? 18 : 32);
+      if (W < H && S && S.maxChars && !o.maxChars) mc = Math.min(mc, Math.round(S.maxChars * 0.62));
+      const key = mc + '|' + ml;
+      if (cache.key !== key) cache = { key, chunks: chunkWords(words, Object.assign({}, o, { maxChars: mc, maxLines: ml })) };
       return cache.chunks;
     };
 
-    function activeChunk(t, W, H) {
-      const ch = chunksFor(W, H);
+    function activeChunk(t, W, H, S) {
+      const ch = chunksFor(W, H, S);
       let lo = 0, hi = ch.length - 1, f = -1;
       while (lo <= hi) { const m = (lo + hi) >> 1; if (ch[m].showFrom <= t) { f = m; lo = m + 1; } else hi = m - 1; }
       if (f < 0) return null;
@@ -177,9 +183,9 @@
 
     function draw(ctx, t, W, H, style) {
       W = W || ctx.canvas.width; H = H || ctx.canvas.height;
-      const c = activeChunk(t, W, H);
-      if (!c) return null;
       const S = resolveStyle(style, W, H);
+      const c = activeChunk(t, W, H, S);
+      if (!c) return null;
       const fin = (t - c.showFrom) / Math.max(0.001, o.fadeIn), fout = (c.showTo - t) / Math.max(0.001, o.fadeOut);
       const alpha = Math.max(0, Math.min(1, fin, fout));
       if (alpha <= 0) return null;
@@ -258,6 +264,7 @@
             ctx.fill();
             fill = S.highlightBgText || S.fill;
           }
+          if (S.glow && !S.bg && !(isActive && S.highlightBg)) { ctx.save(); ctx.shadowColor = S.glow; ctx.shadowBlur = px * 0.35; ctx.fillStyle = S.glow; ctx.fillText(it.s, x, y); ctx.fillText(it.s, x, y); ctx.restore(); }
           if (S.shadow && !S.bg) { ctx.shadowColor = S.shadow; ctx.shadowBlur = px * 0.18; ctx.shadowOffsetY = px * 0.06; }
           if (S.outline && S.ow > 0) {
             ctx.strokeStyle = S.outline; ctx.lineWidth = S.ow;

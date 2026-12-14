@@ -549,5 +549,5 @@
     return n ? [r / n, g / n, bl / n] : [20, 20, 20];
   }
 
-  SD.prodraw = { buildPlan, render, tipAt, keyWhite };
+  SD.prodraw = { buildPlan, render, tipAt, keyWhite, skeletonStrokes, buildStrokes };
 })();

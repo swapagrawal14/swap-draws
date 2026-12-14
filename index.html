@@ -33,6 +33,10 @@
       <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
       <span class="tbtn-label">Import JSON</span>
     </button>
+    <button id="btnVoice" class="tbtn" title="Voiceover: Cartesia, upload or free voice" aria-label="Voiceover">
+      <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      <span class="tbtn-label">Voice</span>
+    </button>
     <input type="file" id="impJsonInput" accept="application/json,.json,.swapdraws" hidden>
     <input id="projectName" class="proj-name" type="text" value="Untitled Project" spellcheck="false" title="Project name">
     <span id="saveIndicator" class="save-ind" title="All changes saved locally">saved</span>
@@ -87,7 +91,7 @@
           <option value="wipe-up">Wipe → up</option><option value="wipe-down">Wipe → down</option>
           <option value="slide-left">Push → left</option><option value="slide-right">Push → right</option>
           <option value="slide-up">Push → up</option><option value="slide-down">Push → down</option>
-          <option value="zoom">Zoom through</option><option value="erase">Board erase</option>
+          <option value="zoom">Zoom through</option><option value="erase">Board erase</option><option value="pan-left">Board pan →</option><option value="pan-up">Board pan ↑</option><option value="whip">Whip pan</option>
         </select>
       </div>
       <div class="field dual">
@@ -304,7 +308,7 @@
           <div><label>Line height</label><input id="txtLineH" type="number" min="0.8" max="3" step="0.05" value="1.25"></div>
           <div><label>Letter spacing</label><input id="txtSpacing" type="number" min="-10" max="100" step="0.5" value="0"></div>
         </div>
-        <div class="field"><label>Underline swipe</label><select id="txtUnderline"><option value="none">None</option><option value="line">Underline</option><option value="squiggle">Squiggle</option><option value="highlight">Highlight</option></select></div>
+        <div class="field two-sel"><div><label>Accent after writing</label><select id="txtUnderline"><option value="none">None</option><option value="line">Underline draw</option><option value="squiggle">Squiggle</option><option value="sweep">Highlighter sweep</option><option value="highlight">Highlight stroke</option></select></div><div><label>Highlighter</label><input type="color" id="txtHl" value="#FFE45C"></div></div>
       </div>
     </section>
   </aside>
@@ -414,6 +418,40 @@
 </div>
 
 <!-- ════════════════════ HELP MODAL ════════════════════ -->
+<!-- ════════════════════ VOICEOVER ════════════════════ -->
+<div id="voiceModal" class="modal-back" hidden>
+  <div class="modal voice-modal" role="dialog" aria-label="Voiceover">
+    <div class="modal-head"><h2>Voiceover</h2><button class="x" data-close aria-label="Close">×</button></div>
+    <div class="modal-body">
+      <div class="seg-tabs"><button class="seg active" data-vtab="cartesia">Cartesia</button><button class="seg" data-vtab="upload">Upload audio</button><button class="seg" data-vtab="free">Free voice</button></div>
+      <section data-vpane="cartesia">
+        <div class="field dual">
+          <div><label>Cartesia API key</label><input id="vcKey" type="password" autocomplete="off" placeholder="sk_car_…" spellcheck="false"></div>
+          <div><label>Voice ID</label><input id="vcVoice" type="text" placeholder="voice UUID" spellcheck="false"></div>
+        </div>
+        <div class="field dual">
+          <div><label>Model</label><input id="vcModel" type="text" value="sonic-latest" spellcheck="false"></div>
+          <div><label>Language</label><select id="vcLang"><option value="en">English</option><option value="hi">Hindi / Hinglish</option><option value="es">Spanish</option><option value="fr">French</option><option value="de">German</option><option value="pt">Portuguese</option><option value="ja">Japanese</option></select></div>
+        </div>
+        <div class="field"><label>Narration <span class="soft" id="vcParaInfo"></span></label><textarea id="vcScript" rows="6" placeholder="One paragraph per scene. Leave a blank line between paragraphs."></textarea></div>
+        <div class="field check"><label><input type="checkbox" id="vcPerScene" checked> One paragraph per scene (each scene lasts as long as its narration)</label></div>
+        <div class="field check"><label><input type="checkbox" id="vcCaptions" checked> Make word-timed captions from the voice</label></div>
+        <div class="field check"><label><input type="checkbox" id="vcRemember" checked> Remember key &amp; voice in this browser only</label></div>
+        <p class="pane-hint small">Your key stays in this browser (localStorage). It is never saved in projects, scripts or exports. <button id="vcForget" class="linkish" type="button">Forget key</button></p>
+        <div class="modal-foot"><span id="vcStatus" class="vc-status"></span><button id="vcGo" class="pbtn primary big">Generate voiceover</button></div>
+      </section>
+      <section data-vpane="upload" hidden>
+        <div class="field"><label>Audio file</label><input id="vcUpAudio" type="file" accept="audio/*"></div>
+        <div class="field"><label>Word timings <span class="soft">optional · words JSON [{word,start,end}] or .srt</span></label><input id="vcUpWords" type="file" accept=".json,.srt,.vtt,application/json,text/plain"></div>
+        <div class="modal-foot"><button id="vcUpGo" class="pbtn primary big">Add voiceover</button></div>
+      </section>
+      <section data-vpane="free" hidden>
+        <p class="pane-hint">Free Microsoft Edge voices run from your computer, not the browser. Run<br><code>pip install edge-tts</code><br><code>python3 tools/tts_edge.py script.txt --voice en-IN-NeerjaNeural</code><br>It writes <code>vo.mp3</code> and <code>vo.words.json</code>. Add both in <b>Upload audio</b>.</p>
+      </section>
+    </div>
+  </div>
+</div>
+
 <div id="helpModal" class="modal-back" hidden>
   <div class="modal help-modal" role="dialog" aria-modal="true">
     <div class="modal-head"><h2>Help &amp; keyboard shortcuts</h2><button class="x" data-close="helpModal">×</button></div>
@@ -555,6 +593,7 @@
 <script src="js/assets.js"></script>
 <script src="js/ink.js"></script>
 <script src="js/prodraw.js"></script>
+<script src="js/textfx.js"></script>
 <script src="js/annotate.js"></script>
 <script src="js/captions.js"></script>
 <script src="js/engine.js"></script>
@@ -566,6 +605,7 @@
 <script src="js/panels.js"></script>
 <script src="js/export.js"></script>
 <script src="js/jsonio.js"></script>
+<script src="js/voice.js"></script>
 <script src="js/tour.js"></script>
 <script src="js/main.js"></script>
 </body>
