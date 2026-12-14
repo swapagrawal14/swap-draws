@@ -92,7 +92,7 @@
   /* ── frame scheduling ── */
   function scheduleFrame() {
     if (ST.rafId) return;
-    ST.rafId = requestAnimationFrame(() => { ST.rafId = null; frame(); });
+    ST.rafId = requestAnimationFrame(() => { ST.rafId = null; frame(); updateEmptyHint(); });
     updateEmptyHint();
   }
   function updateEmptyHint() {

@@ -110,7 +110,7 @@ R4 · ONE VIDEO vs INDIVIDUAL PLAYBACK — be honest with the user:
    • "One stitched video" = import this JSON and Export → Scope:
      "Whole project (all scenes)" → WebM/MP4. Done.
    • "Play/export scenes individually" = deliver SEPARATE 1-scene JSON files
-     (per-scene/bds-scene-N.swapdraws.json), each importing alone, each
+     (per-scene/scene-N.swapdraws.json), each importing alone, each
      self-contained. Never promise in-app per-layer playback.
 
 R5 · VO/TIMING SYNC — scene window must cover its narration line:
@@ -406,7 +406,7 @@ Sweet spots: 15–30s = 3–4 scenes; 60s = 5–8 scenes; 90–120s = 7–12 sce
  A preset sets: background texture, text fonts (title/body/label), ink colour,
  annotation red + highlighter, hand, caption style, drawing sound. On dark boards
  picture outlines are redrawn in the board ink; fills keep their colours.
- edu-made-fun is Swapnil Agrawal's brand — use it only for Edu Made Fun videos.
+ edu-made-fun is Dr. Swapnil Agrawal's brand — use it only for Edu Made Fun videos.
 
 ───────────────────────────────────────────────────────────────────
 # ART PROMPT (image model, one PNG per picture)

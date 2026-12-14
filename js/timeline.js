@@ -66,7 +66,7 @@
     ctx.scale(dpr, dpr);
     const style = getComputedStyle(document.documentElement);
     ctx.clearRect(0, 0, w, 24);
-    ctx.font = '9px "Space Mono", monospace';
+    ctx.font = '500 10px "Inter", system-ui, sans-serif';
     ctx.fillStyle = style.getPropertyValue('--text-faint') || '#77808f';
     ctx.strokeStyle = style.getPropertyValue('--line') || '#333';
     const dur = sceneDur();

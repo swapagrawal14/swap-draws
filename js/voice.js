@@ -106,7 +106,6 @@
       U.$$('#voiceModal [data-vtab]').forEach((x) => x.classList.toggle('active', x === b));
       U.$$('#voiceModal [data-vpane]').forEach((x) => { x.hidden = x.dataset.vpane !== b.dataset.vtab; });
     }));
-    m.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => { m.hidden = true; }));
     U.$('#vcScript').addEventListener('input', syncPara);
     U.$('#vcForget').addEventListener('click', () => { ls(LS.key, ''); U.$('#vcKey').value = ''; U.toast('Cartesia key removed from this browser', 'ok'); });
     U.$('#vcGo').addEventListener('click', async () => {

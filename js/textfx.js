@@ -111,6 +111,7 @@
   function findItem(P, q) { const it = P.items; let lo = 0, hi = it.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (it[m].c1 < q) lo = m + 1; else hi = m; } return lo; }
   const nib = (u) => 0.2 * u + 0.8 * sstep(u); // eases in and out of each stroke, never stops dead
   function pointAt(it, d) {
+    if (it.pts.length < 2) return [it.pts[0][0], it.pts[0][1], 1];
     const cum = it.cum; let lo = 0, hi = cum.length - 1;
     while (lo < hi) { const m = (lo + hi) >> 1; if (cum[m] < d) lo = m + 1; else hi = m; }
     const k = Math.max(1, lo), a = it.pts[k - 1], b = it.pts[k], seg = cum[k] - cum[k - 1] || 1, f = clamp((d - cum[k - 1]) / seg, 0, 1);
@@ -120,6 +121,7 @@
     ctx.lineWidth = it.brush; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     if (it.len < 1.5) { ctx.beginPath(); ctx.arc(it.pts[0][0], it.pts[0][1], it.brush / 2, 0, Math.PI * 2); ctx.fill(); return; }
     const a = pointAt(it, d0), b = pointAt(it, d1);
+    if (it.pts.length < 2) { ctx.beginPath(); ctx.arc(a[0], a[1], it.brush / 2, 0, Math.PI * 2); ctx.fill(); return; }
     ctx.beginPath(); ctx.moveTo(a[0], a[1]);
     for (let k = a[2]; k < b[2]; k++) ctx.lineTo(it.pts[k][0], it.pts[k][1]);
     ctx.lineTo(b[0], b[1]); ctx.stroke();

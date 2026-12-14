@@ -1,6 +1,6 @@
 # AGENTS.md: read this first (for any AI agent or LLM)
 
-SwapDraws is a static, in-browser whiteboard-animation app by **Swapnil Agrawal** (live: https://swap-draws.vercel.app). Videos are described as a **SwapDraws JSON storyboard** and imported into the app.
+SwapDraws is a static, in-browser whiteboard-animation app by **Dr. Swapnil Agrawal** (live: https://swap-draws.vercel.app). Videos are described as a **SwapDraws JSON storyboard** and imported into the app.
 
 - **To write a storyboard:** read and follow [`AI-STORYBOARD-PROMPT.md`](AI-STORYBOARD-PROMPT.md). It is the full director system prompt and schema, with its hard rules.
 - **To render, add branding, and the full video pipeline** (image-model illustrations, edge-tts voiceover, frame-perfect render, branded intro, captions and end card): see **https://github.com/swapagrawal14/swap-studio** and its `AGENTS.md`.

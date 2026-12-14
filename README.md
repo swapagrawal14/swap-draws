@@ -340,7 +340,7 @@ SwapDraws never sends your work anywhere. Projects, images and recordings live i
 
 <div align="center">
 
-🌷 **Made by [Swapnil Agrawal](https://github.com/swapagrawal14) · Swap's AI World** ✨
+🌷 **By [Dr. Swapnil Agrawal](https://github.com/swapagrawal14) · Swap's AI World** ✨
 
 <sub>edu-made fun · draw it. animate it. share it!</sub>
 
