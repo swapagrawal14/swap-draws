@@ -19,7 +19,7 @@
       U.$$('.fmt-card').forEach((x) => x.classList.toggle('active', x === c));
       syncSetup();
     }));
-    if (!MediaRecorder.isTypeSupported('video/mp4')) {
+    if (!MediaRecorder.isTypeSupported('video/mp4') && !webCodecsOK()) {
       $('fmtMp4').classList.add('disabled');
       $('fmtMp4').title = 'MP4 needs Chrome or Edge — use WebM instead';
     }
@@ -229,6 +229,10 @@
     show('progress');
     try {
       if (fmt === 'gif') await exportGIF(scope);
+      else if (webCodecsOK() && !$('expMic').checked) {
+        try { await exportVideoWC(scope); }
+        catch (e) { if (e && e.message === 'cancelled') throw e; console.warn('[export] WebCodecs path failed, falling back to real-time recorder', e); running = null; await exportVideo(scope); }
+      }
       else await exportVideo(scope);
     } catch (e) {
       console.error(e);
@@ -333,6 +337,180 @@
       try { blob = await patchWebMDuration(blob, frames / fps); } catch (e) { console.warn('webm duration patch skipped', e); }
     }
     finishExport(blob, '.' + (fmt === 'mp4' ? 'mp4' : 'webm'), `${U.fmtTime(dur)}s · ${w}×${h} @ ${fps}fps`);
+  }
+
+  /* ═══════ v2 frame-exact export (WebCodecs + MP4/WebM muxers) ═══════
+     Every frame is rendered by the engine and encoded offline: no dropped frames, no real-time pacing, exact
+     duration, and the audio (embedded voiceover + clips + music + drawing SFX) is mixed in an
+     OfflineAudioContext on the same clock, so narration stays in sync at any machine speed.
+     Mic voiceover needs live recording and uses the real-time recorder below. */
+  function webCodecsOK() { return typeof VideoEncoder === 'function' && typeof VideoFrame === 'function' && typeof AudioEncoder === 'function'; }
+  function loadScript(src) {
+    return new Promise((res, rej) => { const el = document.createElement('script'); el.src = src; el.onload = res; el.onerror = () => rej(new Error('could not load ' + src)); document.head.appendChild(el); });
+  }
+  async function pickVideoCodec(container, w, h, fps, bps) {
+    const opts = container === 'mp4'
+      ? [['avc1.640033', 'avc'], ['avc1.640028', 'avc'], ['avc1.4d0028', 'avc'], ['vp09.00.40.08', 'vp9'], ['av01.0.08M.08', 'av1']]
+      : [['vp09.00.40.08', 'V_VP9'], ['vp8', 'V_VP8'], ['av01.0.08M.08', 'V_AV1']];
+    for (const [codec, mux] of opts) {
+      const cfg = { codec, width: w, height: h, bitrate: bps, framerate: fps, latencyMode: 'quality' };
+      if (codec.startsWith('avc')) cfg.avc = { format: 'avc' };
+      try { const r = await VideoEncoder.isConfigSupported(cfg); if (r.supported) return { cfg, mux }; } catch (e) { /* next */ }
+    }
+    return null;
+  }
+  async function pickAudioCodec(container) {
+    const opts = container === 'mp4' ? [['mp4a.40.2', 'aac'], ['opus', 'opus']] : [['opus', 'A_OPUS']];
+    for (const [codec, mux] of opts) {
+      const cfg = { codec, sampleRate: 48000, numberOfChannels: 2, bitrate: 192000 };
+      try { const r = await AudioEncoder.isConfigSupported(cfg); if (r.supported) return { cfg, mux }; } catch (e) { /* next */ }
+    }
+    return null;
+  }
+  const SFX_TONE = { marker: { f: 3600, q: 0.9, g: 0.32 }, chalk: { f: 2300, q: 0.6, g: 0.42 }, pen: { f: 5200, q: 1.2, g: 0.18 }, pencil: { f: 3000, q: 0.8, g: 0.26 }, stylus: { f: 6000, q: 1.5, g: 0.12 } };
+  function sfxToneAt(t) {
+    const p = A().project, { idx } = E().timeToScene(p, t);
+    const sc = p.scenes[idx];
+    const pr = sc && sc.preset && SD.presets && SD.presets.get(sc.preset);
+    return SFX_TONE[(pr && pr.sfx && pr.sfx.hint) || 'marker'] || SFX_TONE.marker;
+  }
+  /** offline mix of every audio source on the export clock → AudioBuffer (null if silent) */
+  async function mixAudioOffline(scope, dur, scopeOffset, fps) {
+    const clipsData = collectClips(scope);
+    const items = [...clipsData.clips]; if (clipsData.vo) items.push(clipsData.vo);
+    const wantMusic = $('expMusic').checked && musicFile;
+    const wantSfx = anySfxLayer(scope);
+    if (!items.length && !wantMusic && !wantSfx) return null;
+    const SR = 48000, len = Math.max(1, Math.ceil(dur * SR));
+    const oac = new OfflineAudioContext(2, len, SR);
+    const decode = async (ab) => { try { return await oac.decodeAudioData(ab.slice(0)); } catch (e) { console.warn('[export audio] decode failed', e); return null; } };
+    for (const c of items) {
+      const buf = await decode(await SD.assets.audioArrayBuffer(c.assetId)); if (!buf) continue;
+      const rel = c.at - scopeOffset;
+      if (rel >= dur) continue;
+      const mediaOff = U.clamp(-Math.min(0, rel), 0, Math.max(0, buf.duration - 0.02));
+      const avail = buf.duration - mediaOff, want = c.duration > 0 ? c.duration : avail;
+      const loops = c.loop && want > avail;
+      const playDur = Math.min(loops ? want : Math.min(want, avail), dur - Math.max(0, rel));
+      if (playDur <= 0.02) continue;
+      const src = oac.createBufferSource(); src.buffer = buf; src.loop = loops;
+      const g = oac.createGain(); g.gain.value = U.clamp(c.volume ?? 1, 0, 1);
+      src.connect(g).connect(oac.destination);
+      src.start(Math.max(0, rel), mediaOff, playDur);
+    }
+    if (wantMusic) {
+      const buf = await decode(await musicFile.arrayBuffer());
+      if (buf) {
+        const src = oac.createBufferSource(); src.buffer = buf; src.loop = $('musicLoop').checked;
+        const g = oac.createGain(); const mv = +$('musicVol').value / 100;
+        // gentle duck under narration when a voiceover exists
+        g.gain.value = clipsData.vo || clipsData.clips.length ? mv * 0.55 : mv;
+        g.gain.setValueAtTime(g.gain.value, Math.max(0, dur - 1.2)); g.gain.linearRampToValueAtTime(0, dur);
+        src.connect(g).connect(oac.destination); src.start(0);
+      }
+    }
+    if (wantSfx) {
+      // drawing sound: filtered noise whose gain follows "is a drawing style active" per frame, tone per board preset
+      const nlen = SR * 2, nb = oac.createBuffer(1, nlen, SR), d = nb.getChannelData(0);
+      const rnd = U.mulberry32(5); let last = 0;
+      for (let i = 0; i < nlen; i++) { const w = rnd() * 2 - 1; last = (last + 0.03 * w) / 1.03; d[i] = (w * 0.35 + last * 1.8) * 0.5; }
+      const src = oac.createBufferSource(); src.buffer = nb; src.loop = true;
+      const bp = oac.createBiquadFilter(); bp.type = 'bandpass';
+      const g = oac.createGain(); g.gain.value = 0;
+      src.connect(bp).connect(g).connect(oac.destination);
+      const step = 1 / Math.min(30, fps);
+      let prevOn = null;
+      for (let t = 0; t < dur; t += step) {
+        const on = sfxActiveAt(scopeOffset + t, scope); const tone = sfxToneAt(scopeOffset + t);
+        if (on !== prevOn) {
+          bp.frequency.setValueAtTime(tone.f, t); bp.Q.setValueAtTime(tone.q, t);
+          g.gain.setTargetAtTime(on ? tone.g : 0, t, 0.05); prevOn = on;
+        }
+        if (on) g.gain.setTargetAtTime(tone.g * (0.75 + 0.25 * Math.sin(t * 23)), t, 0.04); // stroke rhythm
+      }
+      src.start(0);
+    }
+    return await oac.startRendering();
+  }
+
+  async function exportVideoWC(scope) {
+    if (running) return;
+    const S = A();
+    const container = fmt === 'mp4' ? 'mp4' : 'webm';
+    const fps = +$('expFps').value;
+    const scale = +$('expScale').value;
+    const { w, h } = outDims(scale);
+    const dur = scopeDuration(scope);
+    const total = Math.max(1, Math.round(dur * fps));
+    const bps = Math.round(BPS[$('expQuality').value] * (w * h > 2.2e6 ? 2 : 1));
+    const session = { cancelled: false };
+    running = session;
+    $('expStatus').textContent = 'Preparing encoder…';
+    if (container === 'mp4' && !window.Mp4Muxer) await loadScript('js/vendor/mp4-muxer.js');
+    if (container === 'webm' && !window.WebMMuxer) await loadScript('js/vendor/webm-muxer.js');
+    const vc = await pickVideoCodec(container, w, h, fps, bps);
+    if (!vc) throw new Error('no supported video encoder for ' + container);
+    const scopeOffset = scope === 'scene' ? E().sceneStarts(S.project)[S.project.activeSceneIdx] : 0;
+    await E().preloadTextures(S.project);
+    $('expStatus').textContent = 'Mixing audio…';
+    let audioBuf = null;
+    try { audioBuf = await mixAudioOffline(scope, dur, scopeOffset, fps); } catch (e) { console.warn('[export audio] mix failed', e); }
+    const ac = audioBuf ? await pickAudioCodec(container) : null;
+    const M = container === 'mp4' ? window.Mp4Muxer : window.WebMMuxer;
+    const target = new M.ArrayBufferTarget();
+    const muxOpts = container === 'mp4'
+      ? { target, video: { codec: vc.mux, width: w, height: h, frameRate: fps }, fastStart: 'in-memory', firstTimestampBehavior: 'offset' }
+      : { target, video: { codec: vc.mux, width: w, height: h, frameRate: fps }, firstTimestampBehavior: 'offset' };
+    if (ac) muxOpts.audio = { codec: ac.mux, numberOfChannels: 2, sampleRate: 48000 };
+    const muxer = new M.Muxer(muxOpts);
+    let encErr = null;
+    const venc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => { encErr = e; } });
+    venc.configure(vc.cfg);
+    // audio first (fast), video frames after
+    if (ac && audioBuf) {
+      const aenc = new AudioEncoder({ output: (chunk, meta) => muxer.addAudioChunk(chunk, meta), error: (e) => { encErr = e; } });
+      aenc.configure(ac.cfg);
+      const L = audioBuf.getChannelData(0), R = audioBuf.numberOfChannels > 1 ? audioBuf.getChannelData(1) : L;
+      const CH = 4800;
+      for (let i = 0; i < audioBuf.length; i += CH) {
+        const n = Math.min(CH, audioBuf.length - i);
+        const data = new Float32Array(n * 2); data.set(L.subarray(i, i + n), 0); data.set(R.subarray(i, i + n), n);
+        const ad = new AudioData({ format: 'f32-planar', sampleRate: 48000, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(i / 48000 * 1e6), data });
+        aenc.encode(ad); ad.close();
+      }
+      await aenc.flush(); aenc.close();
+    }
+    const canvas = U.makeCanvas(w, h);
+    const ctx = canvas.getContext('2d', { alpha: false });
+    const t0 = performance.now();
+    for (let f = 0; f < total; f++) {
+      if (session.cancelled) { try { venc.close(); } catch {} running = null; show('setup'); U.toast('Export cancelled', 'bad'); return; }
+      if (encErr) throw encErr;
+      const t = scopeOffset + f / fps;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h);
+      ctx.scale(w / S.project.canvas.width, h / S.project.canvas.height);
+      E().renderProjectFrame(S.project, t, ctx, { showHand: true, forExport: true });
+      const vf = new VideoFrame(canvas, { timestamp: Math.round(f * 1e6 / fps), duration: Math.round(1e6 / fps) });
+      venc.encode(vf, { keyFrame: f % (fps * 2) === 0 });
+      vf.close();
+      while (venc.encodeQueueSize > 6) await sleep(2);
+      if (f % 5 === 0) {
+        const pct = (f + 1) / total, el = performance.now() - t0;
+        $('expBar').style.width = (pct * 100).toFixed(1) + '%';
+        $('expStatus').textContent = `Rendering frame ${f + 1}/${total}`;
+        $('expEta').textContent = `${U.fmtTime(f / fps)} of ${U.fmtTime(dur)} · ~${Math.ceil((el / pct - el) / 1000)}s left`;
+        await sleep(0);
+      }
+    }
+    $('expStatus').textContent = 'Finishing file…';
+    await venc.flush(); venc.close();
+    if (encErr) throw encErr;
+    muxer.finalize();
+    running = null;
+    const blob = new Blob([target.buffer], { type: container === 'mp4' ? 'video/mp4' : 'video/webm' });
+    SD.exporter.lastBlob = blob;
+    finishExport(blob, '.' + container, `${U.fmtTime(dur)}s · ${w}×${h} @ ${fps}fps · ${vc.cfg.codec.split('.')[0]}${ac ? ' + ' + ac.cfg.codec.split('.')[0] : ''} · frame-exact`);
   }
 
   /* ═══════ WebM EBML Duration patch ═══════

@@ -442,6 +442,7 @@
     const warn = [];
     try {
       const res = await buildProject(payload, warn);
+      const wel = U.$('#welcomeOverlay'); if (wel) wel.hidden = true;
       if (warn.length) { console.warn('[SwapDraws JSON import]', warn); U.toast(`Imported "${res.name}" — ${res.scenes} scenes · ${res.layers} layers (${warn.length} warning${warn.length > 1 ? 's' : ''}, see console)`, 'ok'); }
       else U.toast(`Imported "${res.name}" — ${res.scenes} scenes · ${res.layers} layers 🎬`, 'ok');
       return true;
