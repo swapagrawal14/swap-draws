@@ -12,6 +12,21 @@
   const EASES = ['linear', 'easeIn', 'easeOut', 'easeInOut', 'bounceSoft'];
   const TRANSITIONS = ['none', 'fade', 'erase', 'zoom', 'wipe-left', 'wipe-right', 'wipe-up', 'wipe-down', 'slide-left', 'slide-right', 'slide-up', 'slide-down'];
   const HANDS = ['inherit', 'none', 'hand1', 'hand2', 'hand3', 'hand4'];
+  const handOk = (h) => HANDS.includes(h) || !!(SD.assets && SD.assets.HANDS && SD.assets.HANDS[h] && !SD.assets.HANDS[h].none);
+  const ANNOTATE_KINDS = ['arrow', 'ring', 'circle', 'ellipse', 'underline', 'highlight', 'highlighter', 'tick', 'check', 'cross', 'bracket', 'box', 'rect'];
+  const presetOf = (id) => (id && SD.presets && SD.presets.ids && SD.presets.ids.includes(id) ? SD.presets.get(id) : null);
+  const isDarkHex = (hex) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return false; const n = parseInt(m[1], 16); return (0.299 * (n >> 16 & 255) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) < 110; };
+  /** caption style for a preset (karaoke, styled like the board) */
+  function captionStyleFor(pr, over) {
+    const st = { preset: 'bold' };
+    if (pr && pr.caption) {
+      const c = pr.caption;
+      Object.assign(st, { font: c.font, weight: c.weight, fill: c.fill, highlight: c.highlight, outline: c.outline, outlineW: Math.round(74 * (c.outlineWidth || 0.12)) });
+      if (c.boxAlpha > 0 && c.box) { const m = /^#?([0-9a-f]{6})$/i.exec(c.box); if (m) { const n = parseInt(m[1], 16); st.bg = `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${c.boxAlpha})`; } }
+      if (/Kalam|Patrick|Caveat|Shadows/.test(c.font)) st.uppercase = false;
+    }
+    return Object.assign(st, over || {});
+  }
   const FONTS = ['Caveat', 'Patrick Hand', 'Permanent Marker', 'Shadows Into Light Two', 'Kalam', 'Nunito', 'DM Sans', 'Merriweather', 'Space Mono'];
 
   const fail = (msg) => { throw new Error(msg); };
@@ -29,9 +44,33 @@
   };
   const sizeN = (v, total, dfltFrac) => (!num(v) ? total * dfltFrac : (Math.abs(v) <= 1 ? v * total : v));
 
+  /* ───────── v3 title / end cards ───────── */
+  function titleCardScene(tc, pr) {
+    if (typeof tc === 'string') tc = { title: tc };
+    const layers = [{ type: 'text', name: 'Title', role: 'title', text: String(tc.title || 'Title'), size: tc.size || 0.13, y: tc.subtitle ? 0.42 : 0.48, style: 'handwrite' }];
+    layers.push({ type: 'annotate', kind: 'underline', target: 'Title', style: 'straight', gap: 6 });
+    if (tc.subtitle) layers.push({ type: 'text', name: 'Subtitle', role: 'body', text: String(tc.subtitle), size: tc.subSize || 0.065, bold: false, y: 0.64, style: 'handwrite' });
+    return { name: 'Title card', preset: tc.preset, hold: num0(tc.hold, 1.0), transition: { type: 'fade', duration: 0.6 }, autoCamera: false, drift: 1, layers };
+  }
+  function endCardScene(ec, pr) {
+    const brand = pr && pr.brand;
+    const name = ec.name != null ? ec.name : (brand ? brand.credit : '');
+    const handle = ec.handle != null ? ec.handle : (brand ? brand.handle : '');
+    const cta = ec.cta != null ? ec.cta : (brand ? 'Follow for more!' : 'Thanks for watching!');
+    const layers = [];
+    if (cta) layers.push({ type: 'text', name: 'CTA', role: 'title', text: String(cta), size: 0.1, y: name ? 0.36 : 0.48, style: 'handwrite' });
+    if (name) layers.push({ type: 'text', name: 'Credit', role: 'body', text: String(name), size: 0.085, y: 0.56, style: 'handwrite' });
+    if (name) layers.push({ type: 'annotate', kind: 'highlight', target: 'Credit' });
+    if (handle) layers.push({ type: 'text', name: 'Handle', role: 'label', accent: true, text: String(handle), size: 0.06, bold: false, y: 0.7, style: 'handwrite' });
+    return { name: 'End card', preset: ec.preset, hold: num0(ec.hold, 1.6), transition: { type: 'fade', duration: 0.6 }, autoCamera: false, drift: 1, layers };
+  }
+  function num0(v, d) { return typeof v === 'number' && isFinite(v) ? v : d; }
+
   /* ───────── script → project ───────── */
   async function buildProject(spec, warn) {
     const S = SD.state, E = SD.engine;
+    // every font face a text layer or caption may use must be loaded BEFORE measuring (else canvas falls back to serif)
+    try { await Promise.race([Promise.all(FONTS.flatMap((f) => ['400', '700'].map((w) => document.fonts.load(`${w} 40px "${f}"`)))), new Promise((r) => setTimeout(r, 4000))]); } catch (e) { /* offline fallback */ }
     const V3 = (+spec.swapdraws || 1) >= 3; // schema v3: pro defaults (keyed images drawn with "pro", photo hands…)
     const name = typeof spec.name === 'string' && spec.name.trim() ? spec.name.trim().slice(0, 80) : 'JSON storyboard';
 
@@ -44,7 +83,16 @@
     S.setCanvasAspect(p, aspect, res);
     const CW = p.canvas.width, CH = p.canvas.height;
 
-    if (!Array.isArray(spec.scenes) || !spec.scenes.length) fail('Script needs a "scenes" array with at least one scene.');
+    if (!Array.isArray(spec.scenes) && !(V3 && (spec.titleCard || spec.endCard))) fail('Script needs a "scenes" array with at least one scene.');
+    if (V3 && SD.presets && SD.presets.registerExtraHands) SD.presets.registerExtraHands();
+    if (spec.preset != null && !presetOf(spec.preset)) warn.push(`unknown preset "${spec.preset}" (known: ${(SD.presets && SD.presets.ids || []).join(', ')})`);
+    const PR0 = presetOf(spec.preset) || (V3 ? presetOf('pro-whiteboard') : null);
+    let PR = PR0;
+    // v3 title / end cards become ordinary scenes (fully editable after import)
+    const scenesIn = (Array.isArray(spec.scenes) ? spec.scenes : []).slice();
+    if (V3 && spec.titleCard) scenesIn.unshift(titleCardScene(spec.titleCard, PR0));
+    if (V3 && spec.endCard !== false && (spec.endCard || (PR0 && PR0.brand))) scenesIn.push(endCardScene(spec.endCard || {}, PR0));
+    if (!scenesIn.length) fail('Script needs a "scenes" array with at least one scene.');
 
     const mkCommon = (l, o, idx) => {
       const a = l.anim;
@@ -65,7 +113,7 @@
       if (o.rainbow != null) a.rainbow = !!o.rainbow;
       if (num(o.jitter)) a.jitter = U.clamp(o.jitter, 0, 100);
       if (o.sfx != null) a.sfx = !!o.sfx;
-      if (o.hand != null && HANDS.includes(o.hand)) a.hand = o.hand;
+      if (o.hand != null && handOk(o.hand)) a.hand = o.hand;
       if (o.handRotate != null) a.handRotate = !!o.handRotate;
       if (o.algo != null && ['edge', 'adaptive', 'chroma', 'log'].includes(o.algo)) a.algo = o.algo;
       if (num(o.sensitivity)) a.sensitivity = U.clamp(o.sensitivity, 0, 1);
@@ -89,6 +137,10 @@
 
     const buildText = (o, idx) => {
       const size = sizeN(o.size, CH, 0.14);
+      const role = ['title', 'label', 'body'].includes(o.role) ? o.role : 'body';
+      const pf = PR && PR.fonts ? PR.fonts[role] : null;
+      if (pf && !o.font) o = { ...o, font: pf.family, bold: o.bold != null ? o.bold : pf.weight >= 600 };
+      if (PR && !o.color && !o.ink) o = { ...o, color: o.accent ? PR.accents.marker : PR.ink };
       const l = S.baseLayer('text', 0, 0, 40, 20, o.name || 'Text');
       l.text = {
         content: String(o.text ?? o.content ?? ''),
@@ -101,7 +153,11 @@
         spacing: num(o.spacing) ? o.spacing : 0,
         underline: ['none', 'line', 'squiggle', 'highlight'].includes(o.underline) ? o.underline : 'none',
       };
-      const L = E.textLayout(l);
+      let L = E.textLayout(l);
+      if (V3 && o.fit !== false) { // v3: text auto-fits the canvas (no more off-canvas titles)
+        const maxW = CW * (num(o.maxWidth) ? U.clamp(o.maxWidth, 0.1, 1) : 0.9);
+        if (L.w > maxW) { l.text.size = Math.max(8, Math.floor(l.text.size * maxW / L.w)); L = E.textLayout(l); }
+      }
       l.w = Math.max(24, Math.ceil(L.w)); l.h = Math.max(18, Math.ceil(L.h));
       l.anim.style = o.style || 'handwrite';
       l.anim.strokeColor = l.text.color;
@@ -157,6 +213,8 @@
       const l = S.baseLayer('image', 0, 0, Math.round(reg.width * m), Math.round(reg.height * m), o.name || 'Image');
       l.image = { assetId: reg.id, nw: reg.width, nh: reg.height, bgKey: o.bgKey != null ? !!o.bgKey : V3 };
       l.anim.style = o.style || (V3 ? 'pro' : 'drawfill');
+      // dark boards: the bold black outline is redrawn in the board's ink (chalk-white etc.), fills keep their colours
+      if (PR && o.inkColor == null && !o.inkMode && isDarkHex(PR.background.color)) l.anim.inkColor = PR.ink;
       return l;
     };
 
@@ -199,17 +257,88 @@
       return l;
     };
 
+    /* v3 marker annotations: drawn by the hand, aimed at a layer by name ("target") or at explicit coords */
+    const P2 = (v, tot) => (num(v) ? (Math.abs(v) <= 1 ? v * tot : v) : null);
+    const tightBox = (l) => {
+      let bx = [l.x, l.y, l.w, l.h];
+      if (l.type === 'image' || l.type === 'text') {
+        try {
+          const c = E.layerContent(p, l), w = c.width, h = c.height, d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+          let x0 = w, y0 = h, x1 = -1, y1 = -1;
+          for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) if (d[(y * w + x) * 4 + 3] > 40) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+          if (x1 > x0) bx = [l.x + x0 * l.w / w, l.y + y0 * l.h / h, (x1 - x0) * l.w / w, (y1 - y0) * l.h / h];
+        } catch (e) { /* keep layer box */ }
+      }
+      return bx;
+    };
+    const buildAnnotate = (o, idx, scene, li) => {
+      if (!SD.annotate) { warn.push(`layer ${idx}: annotate module missing — skipped`); return null; }
+      const kind = String(o.kind || o.mark || 'ring').toLowerCase();
+      if (!ANNOTATE_KINDS.includes(kind)) { warn.push(`layer ${idx}: unknown annotate kind "${o.kind}" → skipped`); return null; }
+      let box = null;
+      if (o.target != null) {
+        const tl = typeof o.target === 'number' ? scene.layers[o.target] : scene.layers.slice().reverse().find((x) => x.name === String(o.target));
+        if (!tl) { warn.push(`layer ${idx}: annotate target "${o.target}" not found in this scene (targets must come earlier) — skipped`); return null; }
+        box = tightBox(tl);
+        if (Array.isArray(o.region) && o.region.length === 4) { const r = o.region; box = [box[0] + r[0] * box[2], box[1] + r[1] * box[3], r[2] * box[2], r[3] * box[3]]; }
+      } else if (Array.isArray(o.box) && o.box.length === 4) {
+        box = [P2(o.box[0], CW), P2(o.box[1], CH), P2(o.box[2], CW), P2(o.box[3], CH)];
+      }
+      const lw = num(o.width) ? o.width : Math.max(5, Math.round(CW / 250 * (PR ? PR.lineWidthScale : 1)));
+      const isHi = kind === 'highlight' || kind === 'highlighter';
+      const spec = { kind, seed: o.seed != null ? o.seed : `${idx}-${kind}`,
+        color: String(o.color || o.ink || (isHi ? (PR ? PR.accents.highlighter : '#FFE14D') : (PR ? PR.accents.marker : '#D7263D'))) };
+      if (isHi) spec.alpha = num(o.alpha) ? o.alpha : (PR ? PR.accents.highlighterAlpha : 0.38);
+      if (!isHi || num(o.width)) spec.width = lw; // highlighter width follows the row height by default
+      for (const k of ['curve', 'head', 'pad', 'overshoot', 'tilt', 'style', 'wavelength', 'amplitude', 'spacing', 'lines', 'side', 'gap', 'depth', 'wobble']) if (o[k] != null) spec[k] = o[k];
+      const bxo = box ? { x: box[0], y: box[1], w: box[2], h: box[3] } : null;
+      if (kind === 'arrow') {
+        if (Array.isArray(o.from) && Array.isArray(o.to)) { spec.from = [P2(o.from[0], CW), P2(o.from[1], CH)]; spec.to = [P2(o.to[0], CW), P2(o.to[1], CH)]; }
+        else if (bxo) {
+          const side = o.from || o.side || 'left', L = Math.max(CW, CH) * (num(o.length) ? o.length : 0.11), cx = bxo.x + bxo.w / 2, cy = bxo.y + bxo.h / 2, g = 10;
+          if (side === 'right') { spec.to = [bxo.x + bxo.w + g, cy]; spec.from = [spec.to[0] + L, cy + L * 0.45]; }
+          else if (side === 'top') { spec.to = [cx, bxo.y - g]; spec.from = [cx - L * 0.45, spec.to[1] - L]; }
+          else if (side === 'bottom') { spec.to = [cx, bxo.y + bxo.h + g]; spec.from = [cx + L * 0.45, spec.to[1] + L]; }
+          else { spec.to = [bxo.x - g, cy]; spec.from = [spec.to[0] - L, cy + L * 0.45]; }
+          if (spec.curve == null) spec.curve = side === 'right' || side === 'bottom' ? -0.25 : 0.25;
+        } else { warn.push(`layer ${idx}: arrow needs "target" or "from"/"to" — skipped`); return null; }
+      } else if (kind === 'tick' || kind === 'check' || kind === 'cross') {
+        if (num(o.x) && num(o.y) && !bxo) { spec.x = P2(o.x, CW); spec.y = P2(o.y, CH); }
+        else if (bxo) { const at = o.at || 'right'; spec.x = at === 'center' ? bxo.x + bxo.w / 2 : bxo.x + bxo.w + Math.min(bxo.w, bxo.h) * 0.3; spec.y = at === 'center' ? bxo.y + bxo.h / 2 : bxo.y + bxo.h * 0.3; if (kind === 'cross' && at === 'center') spec.box = bxo; }
+        else { warn.push(`layer ${idx}: ${kind} needs "target" or "x"/"y" — skipped`); return null; }
+        spec.size = num(o.size) ? P2(o.size, CH) : (bxo ? Math.max(40, Math.min(bxo.w, bxo.h) * 0.45) : CH * 0.08);
+      } else if (bxo) spec.box = bxo;
+      else { warn.push(`layer ${idx}: ${kind} needs "target" or "box" — skipped`); return null; }
+      let st;
+      try { st = SD.annotate.build(spec); } catch (e) { warn.push(`layer ${idx}: annotate failed (${e.message}) — skipped`); return null; }
+      const b = SD.annotate.bounds(st);
+      const pad = 6;
+      const l = S.baseLayer('annotate', b.x - pad, b.y - pad, b.w + pad * 2, b.h + pad * 2, o.name || ('Mark ' + kind));
+      spec._ox = b.x - pad; spec._oy = b.y - pad; spec._w = l.w; spec._h = l.h;
+      l.annotate = spec;
+      l._jsonNoRepos = true;
+      l.anim.strokeColor = spec.color;
+      return l;
+    };
+
     // scenes
     let layerCount = 0;
-    for (let si = 0; si < spec.scenes.length; si++) {
-      const ss = spec.scenes[si] || {};
+    for (let si = 0; si < scenesIn.length; si++) {
+      const ss = scenesIn[si] || {};
       const scene = S.newScene(ss.name || `Scene ${si + 1}`);
+      PR = ss.preset != null ? (presetOf(ss.preset) || (warn.push(`scene ${si + 1}: unknown preset "${ss.preset}"`), PR0)) : PR0;
+      if (PR) {
+        scene.preset = PR.id;
+        scene.background = { type: PR.background.fallbackType === 'color' ? 'color' : PR.background.fallbackType, color: PR.background.color, texture: PR.background.texture, vignette: PR.paper ? PR.paper.vignette * 0.6 : 0 };
+      }
       // background: 'chalk' | '#1e2622' | {type:'chalk'} | {color:'#1e2622'}
       let bg = typeof ss.background === 'string' ? ss.background : (ss.background || {});
       if (typeof bg === 'string') bg = E.BG_DEFS[bg] ? { type: bg } : (/^#|^rgb|^hsl/i.test(bg) ? { color: bg } : { type: bg });
+      if (ss.background != null) { delete scene.background.texture; scene.background.vignette = 0; }
       if (bg.type) { if (E.BG_DEFS[bg.type]) scene.background.type = bg.type; else warn.push(`scene ${si + 1}: unknown background "${bg.type}" → white`); }
       if (bg.color && bg.color !== 'auto') { scene.background.type = 'color'; scene.background.color = String(bg.color); }
-      if (ss.hand != null && HANDS.includes(ss.hand) && ss.hand !== 'inherit') scene.defaultHand = ss.hand;
+      if (ss.hand != null && handOk(ss.hand) && ss.hand !== 'inherit') scene.defaultHand = ss.hand;
+      else if (PR) scene.defaultHand = SD.presets.resolveHand(PR.id);
       const tr = typeof ss.transition === 'string' ? { type: ss.transition } : (ss.transition || null);
       if (tr && tr.type) scene.transition.type = TRANSITIONS.includes(tr.type) ? tr.type : (warn.push(`scene ${si + 1}: unknown transition "${tr.type}" → fade`), 'fade');
       if (tr && num(tr.duration)) scene.transition.duration = U.clamp(tr.duration, 0.1, 5);
@@ -232,10 +361,12 @@
         else if (type === 'image' || type === 'img') l = await buildImage(o, `${si + 1}.${li + 1}`);
         else if (type === 'drawing' || type === 'draw') l = buildDrawing(o, `${si + 1}.${li + 1}`);
         else if (type === 'audio' || type === 'sound') l = await buildAudio(o, `${si + 1}.${li + 1}`);
+        else if (type === 'annotate' || type === 'mark') l = buildAnnotate(o, `${si + 1}.${li + 1}`, scene, li);
         else { warn.push(`scene ${si + 1}, layer ${li + 1}: unknown type "${o.type ?? '(missing)'}" — skipped`); continue; }
         if (!l) continue;
         mkCommon(l, o, `${si + 1}.${li + 1}`);
         if (!l._jsonNoRepos) place(l, o);
+        if (l.type === 'annotate') { l.anim.fillReveal = false; if (!o.easing) l.anim.easing = 'easeOut'; if (!o.style) l.anim.style = 'draw'; }
         delete l._jsonNoRepos;
         // sequencing: unless a delay was authored, chain layers in order.
         // audio underlays start with the scene and never shift the visual chain.
@@ -245,9 +376,11 @@
         scene.layers.push(l);
         layerCount++;
       }
-      if (ss.autoCamera && scene.layers.length) {
-        scene.camera = { enabled: true, keys: E.autoCamera(p, scene) };
+      const wantAuto = ss.autoCamera === true || (V3 && ss.autoCamera !== false && !(ss.camera && Array.isArray(ss.camera.keys)));
+      if (wantAuto && scene.layers.length) {
+        scene.camera = { enabled: true, auto: true, keys: E.autoCamera(p, scene, { maxZoom: num(ss.maxZoom) ? U.clamp(ss.maxZoom, 1, 3) : undefined }) };
       }
+      if (V3) scene.camera.drift = ss.drift === false ? 0 : (num(ss.drift) ? U.clamp(ss.drift, 0, 3) : 1);
       p.scenes.push(scene);
     }
     if (!p.scenes.length) fail('No scenes could be built from this script.');
@@ -273,11 +406,23 @@
       } catch (e) { warn.push(`voiceover could not be loaded (${e.message || 'fetch failed'}) — ignored`); }
     }
 
+    // v3 karaoke captions: words JSON [{word,start,end}] (project-global seconds) or SRT text
+    let captions = null;
+    if (spec.captions) {
+      const c = Array.isArray(spec.captions) ? { words: spec.captions } : (typeof spec.captions === 'string' ? { srt: spec.captions } : spec.captions);
+      if (c.words || c.srt) captions = { enabled: c.enabled !== false, words: c.words || null, srt: c.srt || null, opts: c.opts || {}, style: captionStyleFor(PR0, typeof c.style === 'string' ? { preset: c.style } : c.style) };
+      else warn.push('captions need "words" ([{word,start,end}]) or "srt"');
+    }
+    await E.preloadTextures(p);
+
     // atomic swap-in of the fully built project
     await S.createProject(name);
     S.project.scenes = p.scenes;
     S.project.canvas = p.canvas;
     S.project.voiceover = p.voiceover || null;
+    S.project.captions = captions;
+    S.project.preset = PR0 ? PR0.id : null;
+    S.project.schema = V3 ? 3 : 1;
     S.project.name = name;
     S.project.activeSceneIdx = 0;
     S.project._cv++;
@@ -395,5 +540,5 @@
     U.toast('Sample script downloaded — try importing it back!', 'ok');
   }
 
-  SD.jsonio = { importFile, exportScript, sampleScript, downloadSample, FORMAT_VERSION: 1 };
+  SD.jsonio = { importFile, exportScript, sampleScript, downloadSample, FORMAT_VERSION: 3, captionStyleFor };
 })();

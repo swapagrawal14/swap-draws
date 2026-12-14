@@ -279,7 +279,17 @@
     // keep at least one pixel for components the thinning erased entirely
     const { segs } = skeletonStrokes(sk, sw, sh);
     const lineHs = opts.lineH ? opts.lineH * sc : 0;
-    const chains = buildStrokes(segs, sw, opts.order || 'rows', lineHs);
+    let chains = buildStrokes(segs, sw, opts.order || 'rows', lineHs);
+    // skeleton whiskers / junction connectors: tiny chains touching a real stroke are not strokes of their own
+    // (drawn last they would claim strips of the finished line); their pixels take the nearest stroke's rank
+    {
+      const occ = new Uint8Array(sw * sh); const TINY = 12;
+      for (const c of chains) if (c.len >= TINY) for (const p of c.pts) {
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const x = p[0] + dx, y = p[1] + dy; if (x >= 0 && y >= 0 && x < sw && y < sh) occ[y * sw + x] = 1; }
+      }
+      const kept = chains.filter((c) => c.len >= TINY || !c.pts.some((p) => occ[p[1] * sw + p[0]]));
+      if (kept.length) chains = kept;
+    }
 
     // ── ranks along the walk (0..1 of total ink length), pen-up travel plan
     let total = 0; for (const c of chains) total += c.len;
