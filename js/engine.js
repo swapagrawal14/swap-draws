@@ -793,7 +793,8 @@
      never a punch-in at t=0, slow push during long static holds, and back to wide for the scene's end. */
   function autoCamera(project, scene, opts = {}) {
     const cw = project.canvas.width, ch = project.canvas.height;
-    const maxZ = opts.maxZoom || 1.45;
+    const maxZ = opts.maxZoom || 1.32;
+    const bias = opts.captionBias || 0; // keep the subject above a caption band
     const layers = scene.layers.filter((l) => l.visible !== false && l.type !== 'audio').slice().sort((a, b) => a.start - b.start);
     const keys = [{ t: 0, x: 0.5, y: 0.5, zoom: 1 }];
     if (!layers.length) return keys;
@@ -813,7 +814,7 @@
     const fit = (b) => {
       const bw = Math.max(40, b.box[2] - b.box[0]), bh = Math.max(40, b.box[3] - b.box[1]);
       const z = U.clamp(Math.min(cw / (bw * 1.55), ch / (bh * 1.55)), 1, maxZ);
-      return { x: U.clamp((b.box[0] + b.box[2]) / 2 / cw, 0, 1), y: U.clamp((b.box[1] + b.box[3]) / 2 / ch, 0, 1), zoom: z };
+      return { x: U.clamp((b.box[0] + b.box[2]) / 2 / cw, 0, 1), y: U.clamp((b.box[1] + b.box[3]) / 2 / ch + bias / z, 0, 1), zoom: z };
     };
     let lastT = 0, cur = keys[0];
     beats.forEach((b, i) => {
