@@ -45,7 +45,7 @@
     let w, h;
     const gh = res, gw = Math.round(res * 16 / 9);
     if (aspect === '16:9') { w = Math.round(res * 16 / 9); h = res; }
-    else if (aspect === '9:16') { w = Math.round(res * 9 / 16); h = res; }
+    else if (aspect === '9:16') { w = res; h = Math.round(res * 16 / 9); } // resolution = short side: 1080 → 1080×1920 (true 1080p vertical)
     else if (aspect === '1:1') { w = res; h = res; }
     else if (aspect === '4:3') { w = Math.round(res * 4 / 3); h = res; }
     else return; // custom keeps dims
