@@ -8,6 +8,7 @@
 
   /* ── animation styles catalog ── */
   const ANIM_STYLES = [
+    ['pro', 'Pro: outline → colour', 'M3 15 C6 7 11 6 13 10 C14.5 13 11 15 9 13 M14 15 L21 15 M14 17.5 L21 17.5'],
     ['draw', 'Outline draw', 'M3 16 C6 8 10 6 13 10 C15 12.5 12 15 9 13 M16 8 L21 3 M16 8 L18 10 L21 3'],
     ['drawfill', 'Draw + color', 'M3 14 C6 8 10 7 13 10 M15 12 h6 M18 9 v6'],
     ['chalk', 'Chalk', 'M3 12 C7 6 12 18 17 10 M6 15.5 h1 M12 5.5 h1'],
@@ -193,6 +194,13 @@
 
     // style presets
     const grid = U.$('#stylePresets');
+    if (SD.presets && SD.presets.list) for (const bp of SD.presets.list()) {
+      const card = U.el('button', { class: 'preset-card', title: `${bp.name}: ${bp.description}` });
+      const sw = U.el('div', { class: 'preset-swatch', style: `background:${bp.background.color} url(${bp.background.texture}) center/cover` });
+      card.append(sw, U.el('div', { class: 'preset-name', style: `background:${bp.ink};color:${bp.background.color}` }, bp.name));
+      card.addEventListener('click', () => applyBoardPreset(bp.id));
+      grid.appendChild(card);
+    }
     for (const pr of STYLE_PRESETS) {
       const card = U.el('button', { class: 'preset-card', title: `Apply ${pr.name} look to this scene (bg, ink, hand, style)` });
       card.append(
@@ -212,7 +220,7 @@
       sw.appendChild(U.el('span', {}, def.name));
       sw.addEventListener('click', () => {
         const S = A();
-        S.mutate('background', () => { S.scene().background.type = type; SD.engine.invalidateScene(S.scene()); });
+        S.mutate('background', () => { const b = S.scene().background; b.type = type; delete b.texture; b.vignette = 0; SD.engine.invalidateScene(S.scene()); });
         syncDesignTab();
       });
       bgrid.appendChild(sw);
@@ -231,11 +239,32 @@
     ['optGuides', 'optGrid', 'optSafe'].forEach((id) => U.$('#' + id).addEventListener('change', () => SD.stage.scheduleFrame()));
   }
 
+  /* v2 board preset: texture + ink + hand (+ chalk-white outlines on dark boards) for the current scene */
+  function applyBoardPreset(id) {
+    const S = A(); const bp = SD.presets.get(id); if (!bp) return;
+    if (SD.presets.registerExtraHands) { SD.presets.registerExtraHands(); SD.assets.preloadHands(); }
+    const dark = U.lumaOf(bp.background.color) < 110;
+    S.mutate('board preset', () => {
+      const s = S.scene();
+      s.preset = bp.id;
+      s.background = { type: bp.background.fallbackType, color: bp.background.color, texture: bp.background.texture, vignette: bp.paper ? bp.paper.vignette * 0.6 : 0 };
+      s.defaultHand = SD.presets.resolveHand(bp.id);
+      for (const l of s.layers) {
+        if (l.type === 'text') { l.text.color = bp.ink; l.anim.strokeColor = bp.ink; SD.engine.invalidateLayer(l); }
+        if (l.type === 'icon') { l.icon.color = bp.ink; SD.engine.invalidateLayer(l); }
+        if (l.type === 'image') { l.anim.inkColor = dark ? bp.ink : undefined; SD.engine.invalidateLayer(l); }
+      }
+      SD.engine.invalidateScene(s);
+    }, { structure: true });
+    SD.engine.preloadTextures(S.project).then(() => SD.stage.scheduleFrame());
+    U.toast(`“${bp.name}” board applied to the scene`, 'ok');
+  }
+
   function applyStylePreset(pr) {
     const S = A();
     S.mutate('style preset', () => {
       const s = S.scene();
-      s.background.type = pr.bg;
+      s.background.type = pr.bg; delete s.background.texture; s.background.vignette = 0;
       s.defaultHand = pr.hand;
       for (const l of s.layers) {
         l.anim.strokeColor = pr.ink;
@@ -483,11 +512,13 @@
     // hands row
     const handRow = U.$('#handRow');
     const hands = [['inherit', 'Scene'], ['none', 'None'], ['hand1', 'Pen'], ['hand2', 'Marker'], ['hand3', 'Pencil'], ['hand4', 'Stylus']];
+    const photoFiles = {};
+    if (SD.presets && SD.presets.extraHands) for (const [hid, hc] of Object.entries(SD.presets.extraHands)) { hands.push([hid, hc.name.replace(/\s*\(.*\)/, '')]); photoFiles[hid] = hc.file; }
     for (const [id, label] of hands) {
       const btn = U.el('button', { class: 'hand-opt' + (id === 'none' || id === 'inherit' ? ' none' : ''), 'data-hand': id, title: label });
       if (id === 'inherit') btn.innerHTML = `<span>▣</span>${label}`;
       else if (id === 'none') btn.innerHTML = `<span>🚫</span>${label}`;
-      else btn.innerHTML = `<img src="assets/hands/${id}-1080p.png" alt="${label}">${label}`;
+      else btn.innerHTML = `<img src="${photoFiles[id] || `assets/hands/${id}-1080p.png`}" alt="${label}">${label}`;
       btn.addEventListener('click', () => {
         const l = A().firstSelected(); if (!l) return;
         A().updateAnim(l.id, { hand: id }, 'hand');

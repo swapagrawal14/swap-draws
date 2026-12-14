@@ -21,7 +21,10 @@
     const st = { preset: 'bold' };
     if (pr && pr.caption) {
       const c = pr.caption;
-      Object.assign(st, { font: c.font, weight: c.weight, fill: c.fill, highlight: c.highlight, outline: c.outline, outlineW: Math.round(74 * (c.outlineWidth || 0.12)) });
+      // rough display faces (Permanent Marker…) break up under a caption outline: keep the clean bold caption face for those
+      const clean = ['Nunito', 'DM Sans', 'Kalam', 'Patrick Hand', 'Space Mono'].includes(c.font);
+      Object.assign(st, { fill: c.fill, highlight: c.highlight, outline: c.outline, outlineW: Math.round(74 * Math.min(0.12, c.outlineWidth || 0.12)) });
+      if (clean) Object.assign(st, { font: c.font, weight: c.weight >= 600 ? 700 : 400 });
       if (c.boxAlpha > 0 && c.box) { const m = /^#?([0-9a-f]{6})$/i.exec(c.box); if (m) { const n = parseInt(m[1], 16); st.bg = `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${c.boxAlpha})`; } }
       if (/Kalam|Patrick|Caveat|Shadows/.test(c.font)) st.uppercase = false;
     }
@@ -334,7 +337,11 @@
       // background: 'chalk' | '#1e2622' | {type:'chalk'} | {color:'#1e2622'}
       let bg = typeof ss.background === 'string' ? ss.background : (ss.background || {});
       if (typeof bg === 'string') bg = E.BG_DEFS[bg] ? { type: bg } : (/^#|^rgb|^hsl/i.test(bg) ? { color: bg } : { type: bg });
-      if (ss.background != null) { delete scene.background.texture; scene.background.vignette = 0; }
+      if (ss.background != null) {
+        const bo = typeof ss.background === 'object' ? ss.background : {};
+        if (typeof bo.texture === 'string') { scene.background.texture = bo.texture; scene.background.vignette = num(bo.vignette) ? bo.vignette : 0; }
+        else { delete scene.background.texture; scene.background.vignette = 0; }
+      }
       if (bg.type) { if (E.BG_DEFS[bg.type]) scene.background.type = bg.type; else warn.push(`scene ${si + 1}: unknown background "${bg.type}" → white`); }
       if (bg.color && bg.color !== 'auto') { scene.background.type = 'color'; scene.background.color = String(bg.color); }
       if (ss.hand != null && handOk(ss.hand) && ss.hand !== 'inherit') scene.defaultHand = ss.hand;
@@ -378,7 +385,7 @@
       }
       const wantAuto = ss.autoCamera === true || (V3 && ss.autoCamera !== false && !(ss.camera && Array.isArray(ss.camera.keys)));
       if (wantAuto && scene.layers.length) {
-        scene.camera = { enabled: true, auto: true, keys: E.autoCamera(p, scene, { maxZoom: num(ss.maxZoom) ? U.clamp(ss.maxZoom, 1, 3) : undefined }) };
+        scene.camera = { enabled: true, auto: true, keys: E.autoCamera(p, scene, { maxZoom: num(ss.maxZoom) ? U.clamp(ss.maxZoom, 1, 3) : undefined, captionBias: spec.captions ? 0.07 : 0 }) };
       }
       if (V3) scene.camera.drift = ss.drift === false ? 0 : (num(ss.drift) ? U.clamp(ss.drift, 0, 3) : 1);
       p.scenes.push(scene);
@@ -469,7 +476,19 @@
           volume: l.audio.volume, loop: l.audio.loop || undefined,
         };
       }
+      if (l.type === 'annotate' && l.annotate) { // v3: absolute-px spec (no target needed once placed)
+        const sp = { ...l.annotate }; const ox = l.x - (sp._ox || 0), oy = l.y - (sp._oy || 0);
+        const mv = (pt) => [Math.round(pt[0] + ox), Math.round(pt[1] + oy)];
+        if (sp.box) sp.box = [Math.round(sp.box.x + ox), Math.round(sp.box.y + oy), Math.round(sp.box.w), Math.round(sp.box.h)];
+        if (sp.from) sp.from = mv(sp.from); if (sp.to) sp.to = mv(sp.to);
+        if (sp.x != null) sp.x = Math.round(sp.x + ox); if (sp.y != null) sp.y = Math.round(sp.y + oy);
+        delete sp._ox; delete sp._oy; delete sp._w; delete sp._h;
+        return { type: 'annotate', name: l.name, ...sp, delay: l.start, duration: Math.round(l.duration * 100) / 100 };
+      }
       const o = { type: l.type, name: l.name, x: px(l.x + l.w / 2, CW), y: px(l.y + l.h / 2, CH), style: l.anim.style, delay: l.start, duration: Math.round(l.duration * 100) / 100 };
+      if (l.anim.inkColor) o.inkColor = l.anim.inkColor;
+      if (l.anim.inkMode) o.inkMode = l.anim.inkMode;
+      if (l.type === 'image' && l.image) { o.w = px(l.w, CW); o.bgKey = !!l.image.bgKey; }
       if (l.anim.hand !== 'inherit') o.hand = l.anim.hand;
       if (l.type === 'text') Object.assign(o, { text: l.text.content, font: l.text.font, size: l.text.size, color: l.text.color, bold: l.text.bold, italic: l.text.italic, align: l.text.align, underline: l.text.underline });
       if (l.type === 'icon') Object.assign(o, { icon: l.icon.iconId, color: l.icon.color, sw: l.icon.sw });
@@ -479,7 +498,8 @@
       return o;
     };
     const spec = {
-      swapdraws: 1, name: p.name,
+      swapdraws: 3, name: p.name, preset: p.preset || undefined,
+      captions: p.captions ? { words: p.captions.words || undefined, srt: p.captions.srt || undefined, style: p.captions.style, opts: p.captions.opts, enabled: p.captions.enabled } : undefined,
       canvas: { aspect: p.canvas.aspect === 'custom' ? '16:9' : p.canvas.aspect, resolution: p.canvas.res },
       voiceover: p.voiceover ? {
         src: audioSrc(p.voiceover.assetId),
@@ -487,10 +507,11 @@
         name: p.voiceover.name,
       } : undefined,
       scenes: p.scenes.map((s) => ({
-        name: s.name, background: { type: s.background.type, color: s.background.color },
+        name: s.name, background: { type: s.background.type, color: s.background.color, texture: s.background.texture || undefined, vignette: s.background.vignette || undefined },
         transition: { type: s.transition.type, duration: s.transition.duration }, hold: s.holdAfter,
-        hand: s.defaultHand,
+        hand: s.defaultHand, preset: s.preset || undefined,
         camera: s.camera && s.camera.enabled ? { enabled: true, keys: s.camera.keys } : undefined,
+        autoCamera: false, drift: s.camera && s.camera.drift ? s.camera.drift : false,
         layers: s.layers.map(layerOut),
       })),
     };
