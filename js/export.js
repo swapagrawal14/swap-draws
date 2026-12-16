@@ -510,7 +510,12 @@
     running = null;
     const blob = new Blob([target.buffer], { type: container === 'mp4' ? 'video/mp4' : 'video/webm' });
     SD.exporter.lastBlob = blob;
-    finishExport(blob, '.' + container, `${U.fmtTime(dur)}s · ${w}×${h} @ ${fps}fps · ${vc.cfg.codec.split('.')[0]}${ac ? ' + ' + ac.cfg.codec.split('.')[0] : ''} · frame-exact`);
+    const vName = { avc1: 'H.264', vp09: 'VP9', vp8: 'VP8', av01: 'AV1' }[vc.cfg.codec.split('.')[0]] || vc.cfg.codec.split('.')[0];
+    const aName = ac ? (ac.mux === 'aac' ? 'AAC' : 'Opus') : '';
+    // AAC needs the proprietary-codec build of Chrome/Edge (desktop); open-source Chromium and headless shells only have Opus
+    const aNote = ac && container === 'mp4' && ac.mux !== 'aac' ? ' (AAC audio needs desktop Chrome or Edge)' : '';
+    SD.exporter.lastCodecs = { video: vc.cfg.codec, audio: ac ? ac.cfg.codec : null };
+    finishExport(blob, '.' + container, `${U.fmtTime(dur)}s · ${w}×${h} @ ${fps}fps · ${vName}${ac ? ' + ' + aName : ''} · frame-exact${aNote}`);
   }
 
   /* ═══════ WebM EBML Duration patch ═══════

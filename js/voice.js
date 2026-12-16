@@ -89,8 +89,11 @@
   /* ── modal ── */
   function open() {
     const m = U.$('#voiceModal'); if (!m) return;
-    U.$('#vcKey').value = ls(LS.key); U.$('#vcVoice').value = ls(LS.voice); U.$('#vcModel').value = ls(LS.model) || 'sonic-latest'; U.$('#vcLang').value = ls(LS.lang) || 'en';
-    const p = SD.state.project;
+    const p = SD.state.project, pv = (p && p.voice) || {}; // the script's "voice" block fills what this browser has not saved
+    U.$('#vcKey').value = ls(LS.key); U.$('#vcVoice').value = ls(LS.voice) || pv.voiceId || ''; U.$('#vcModel').value = ls(LS.model) || pv.model || 'sonic-latest'; U.$('#vcLang').value = ls(LS.lang) || pv.lang || 'en';
+    if (!U.$('#vcLang').value) U.$('#vcLang').value = 'en';
+    if (pv.perScene != null) U.$('#vcPerScene').checked = !!pv.perScene;
+    if (pv.captions != null) U.$('#vcCaptions').checked = !!pv.captions;
     if (!U.$('#vcScript').value.trim() && p) U.$('#vcScript').value = p.scenes.map((s) => s.notes || '').filter(Boolean).join('\n\n');
     syncPara(); m.hidden = false;
   }

@@ -105,8 +105,12 @@
       glyphs++;
     }
     let tw = 0; for (const it of items) tw += it.wgt;
-    let c = 0; for (const it of items) { it.c0 = c / Math.max(1e-9, tw); c += it.wgt; it.c1 = c / Math.max(1e-9, tw); }
-    return { kind: 'handwrite', items, natural: tw, w: L.w, h: L.h, mask: null, mctx: null, done: -1, part: 0, buf: null };
+    // each finished glyph's leftover pixels (serif tips, hairline corners the nib missed) fade in over ~0.2 s
+    // instead of popping; the ink plan ends early enough that the last glyph's fade completes by q = 1
+    const fade = clamp(0.2 / Math.max(0.2, tw + 0.2), 0, 0.12), span = 1 - fade;
+    let c = 0; for (const it of items) { it.c0 = c / Math.max(1e-9, tw) * span; c += it.wgt; it.c1 = c / Math.max(1e-9, tw) * span; }
+    const stamps = []; items.forEach((it, k) => { if (it.kind === 'ink' && it.last) stamps.push(k); });
+    return { kind: 'handwrite', items, stamps, fade, natural: tw, w: L.w, h: L.h, mask: null, mctx: null, done: -1, part: 0, buf: null, stampN: 0 };
   }
   function findItem(P, q) { const it = P.items; let lo = 0, hi = it.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (it[m].c1 < q) lo = m + 1; else hi = m; } return lo; }
   const nib = (u) => 0.2 * u + 0.8 * sstep(u); // eases in and out of each stroke, never stops dead
@@ -135,11 +139,16 @@
     const u = clamp((q - cur.c0) / Math.max(1e-9, cur.c1 - cur.c0), 0, 1);
     const curD = cur.kind === 'ink' ? nib(u) * cur.len : 0;
     // scrubbed back → repaint from scratch
-    if (idx <= P.done || (P.partIdx === idx && curD < P.part - 0.01)) { m.clearRect(0, 0, P.w, P.h); P.done = -1; P.part = 0; P.partIdx = -1; }
+    const fin = (k) => k < idx || q >= P.items[k].c1;
+    const stampAt = (k) => clamp((q - P.items[k].c1) / Math.max(1e-9, P.fade), 0, 1); // 0..1 fade of a finished glyph
+    if (idx <= P.done || (P.partIdx === idx && curD < P.part - 0.01) || (P.stampN > 0 && stampAt(P.stamps[P.stampN - 1]) < 1)) { m.clearRect(0, 0, P.w, P.h); P.done = -1; P.part = 0; P.partIdx = -1; P.stampN = 0; }
     for (let k = P.done + 1; k < idx; k++) { // finish everything before the current item
       const it = P.items[k];
-      if (it.kind === 'ink') { inkSegment(m, it, P.partIdx === k ? P.part : 0, it.len); if (it.last) m.drawImage(it.glyph, it.gox, it.goy); }
+      if (it.kind === 'ink') inkSegment(m, it, P.partIdx === k ? P.part : 0, it.len);
       P.done = k; P.part = 0; P.partIdx = -1;
+    }
+    while (P.stampN < P.stamps.length && fin(P.stamps[P.stampN]) && stampAt(P.stamps[P.stampN]) >= 1) { // fully faded in → bake into the mask
+      const it = P.items[P.stamps[P.stampN++]]; m.drawImage(it.glyph, it.gox, it.goy);
     }
     let tip = null;
     if (cur.kind === 'ink') {
@@ -151,7 +160,13 @@
       const e = sstep(u); tip = { x: cur.A[0] + (cur.B[0] - cur.A[0]) * e, y: cur.A[1] + (cur.B[1] - cur.A[1]) * e - Math.sin(Math.PI * u) * 3, down: false, lift: Math.sin(Math.PI * u) * 0.5 };
     }
     const b = P.bctx; b.globalCompositeOperation = 'source-over'; b.clearRect(0, 0, P.w, P.h);
-    b.drawImage(content, 0, 0); b.globalCompositeOperation = 'destination-in'; b.drawImage(P.mask, 0, 0); b.globalCompositeOperation = 'source-over';
+    let msk = P.mask;
+    for (let n = P.stampN; n < P.stamps.length && fin(P.stamps[n]); n++) { // glyphs still fading in
+      const a = sstep(stampAt(P.stamps[n])); if (a <= 0) continue;
+      if (msk === P.mask) { if (!P.mask2) { P.mask2 = U.makeCanvas(P.w, P.h); P.m2ctx = P.mask2.getContext('2d'); } P.m2ctx.clearRect(0, 0, P.w, P.h); P.m2ctx.drawImage(P.mask, 0, 0); msk = P.mask2; }
+      const it = P.items[P.stamps[n]]; P.m2ctx.globalAlpha = a; P.m2ctx.drawImage(it.glyph, it.gox, it.goy); P.m2ctx.globalAlpha = 1;
+    }
+    b.drawImage(content, 0, 0); b.globalCompositeOperation = 'destination-in'; b.drawImage(msk, 0, 0); b.globalCompositeOperation = 'source-over';
     ctx.drawImage(P.buf, 0, 0);
     return tip;
   }

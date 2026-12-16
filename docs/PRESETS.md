@@ -1,12 +1,14 @@
 # Board style presets
 
-`js/presets.js` adds `window.SD.presets`: eight ready-made board looks. Each preset is a coherent set of
+`js/presets.js` adds `window.SD.presets`: ten ready-made board looks (v3 added the two lit studio boards). Each preset is a coherent set of
 background texture, ink, fonts, accent colours, drawing hand, caption style, paper grain and a sound hint.
 
 ![All presets](screenshots/presets.png)
 
 | id | look | background | ink | hand (fallback) | sfx |
 |---|---|---|---|---|---|
+| `studio-whiteboard` (v3) | soft grey board under studio light, black marker, red marks, pink highlighter titles, `pro` captions | procedural studio board `#E7E7E5` (lit) | `#1A1A1A` | `x-marker-wheatish` (`hand2`) | marker |
+| `studio-blue` (v3) | cool blue-grey studio board, slate-blue headings, red marks, `sweep` captions | procedural studio board `#DCE2E6` (lit) | `#1B2630` | `x-bluemarker-dark` (`hand2`) | marker |
 | `pro-whiteboard` | bright melamine whiteboard, black marker | `assets/boards/pro-whiteboard.jpg` `#F5F5F2` | `#1A1A1A` | `x-marker-wheatish` (`hand2`) | marker |
 | `chalkboard` | green-black slate, chalk dust | `assets/boards/chalkboard.jpg` `#22382D` | `#F4F1E6` | `x-chalk-wheatish` (`hand3`) | chalk |
 | `blackboard` | charcoal slate, white chalk | `assets/boards/blackboard.jpg` `#1E2023` | `#F2F2EE` | `x-chalk-wheatish` (`hand3`) | chalk |
@@ -28,7 +30,7 @@ The module is data only. It does not change engine state when loaded.
 
 | call | returns |
 |---|---|
-| `SD.presets.ids` | `['pro-whiteboard', 'chalkboard', …]` in display order |
+| `SD.presets.ids` | `['studio-whiteboard', 'studio-blue', 'pro-whiteboard', 'chalkboard', …]` in display order |
 | `SD.presets.list()` | the preset objects (frozen) |
 | `SD.presets.get(id)` | a deep copy of one preset, or `null` |
 | `SD.presets[id]` | the frozen preset itself |
@@ -89,3 +91,12 @@ scene.defaultHand = s.scene.defaultHand;
   so the existing hand renderer draws them at a natural size. See `assets/hands/LICENSE-extra-hands`.
 - `docs/screenshots/presets.png`: contact sheet. Regenerate with `python3 tools/make_contact_sheet.py`
   (needs `pillow numpy fonttools brotli` and `node`).
+
+## Studio boards (v3)
+
+`studio-whiteboard` and `studio-blue` have no texture file: the board is drawn procedurally with studio lighting
+(`background.light`, 0–1.5; a scene can override it with `"background": { "light": 0.6 }`). Their `caption.preset`
+picks a whole caption look (`pro` = dark sentence-case words with a red box on the spoken word, `sweep` = white
+outlined words with a red sweep), and `roleColors` give labels the marker red (`label: 'accent'`) and, on Studio Blue,
+headings a slate blue. In a storyboard: `"preset": "studio-whiteboard"` at the top level, or per scene.
+

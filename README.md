@@ -25,10 +25,12 @@ No sign-up · no watermark · no uploads. Everything runs **100% locally** in yo
 ## 📚 Contents
 
 - [🚀 Quick start](#-quick-start)
+- [🆕 v3: what changed](#-v3-what-changed)
 - [🎨 Features at a glance](#-features-at-a-glance)
 - [✨ Feature tour](#-feature-tour)
 - [🤖 Let an AI write your storyboard](#-let-an-ai-write-your-storyboard)
 - [📥 JSON storyboards](#-json-storyboards--write-your-video-as-a-file)
+- [🧾 v3 storyboard fields](#-v3-storyboard-fields)
 - [🏗 Architecture](#-architecture)
 - [🙏 Attribution & licenses](LICENSE)
 - [🔒 Privacy](#-privacy)
@@ -50,6 +52,30 @@ python3 -m http.server 8000
 ```
 
 > 💡 Opening `index.html` via `file://` mostly works too, but a local server is recommended because browsers restrict IndexedDB/fonts on `file://` URLs.
+
+---
+
+## 🆕 v3: what changed
+
+<img src="docs/screenshots/compare-v2-v3.jpg" alt="The same moment rendered by SwapDraws v2 and v3" width="880">
+
+| | v2 Pro | v3 |
+|---|---|---|
+| **Text** | glyphs revealed letter by letter along the pen path | **real stroke-by-stroke handwriting**: every glyph is thinned to its centre line, split into strokes, written in a writer's order with a round nib, pen lifts between strokes and pauses between words; the hand sits on the nib. Leftover serif tips fade in as each letter finishes, so nothing pops. Plus **write-on**, **word pop**, **word slide**, **slam-in** and **bar wipe** motions, and a **highlighter sweep** accent |
+| **Fonts** | 9 families | **19 self-hosted families** (OFL / Apache, licences in `assets/fonts/LICENSES`), including **Devanagari** (Kalam, Hind, Baloo 2) for Hindi and Hinglish |
+| **Boards** | 8 presets | + **Studio Whiteboard** and **Studio Blue**: lit studio boards with red-marker accents |
+| **Layout** | – | **title macro** (kicker + title + subtitle), **circular / card insets** for close-ups |
+| **Timing** | manual delays | **word anchors**: start a layer when the narrator says a word (`"at"`), hold a scene until a word ends (`"until"`) |
+| **Voice** | upload / mic | in-app **Cartesia voice studio** (your key stays in this browser only), upload, or free Edge voice (`tools/tts_edge.py`); a script's **`voice`** block and per-scene **`say`** lines pre-fill it |
+| **Captions** | 5 presets | + **pro**, **sweep**, **lower** presets |
+| **Transitions** | fade, erase, wipe, slide, zoom | + **board erase**, **board pan** (`pan-left`, `pan-up`), **whip** |
+| **Camera** | push-in per beat (could crop earlier drawings) | follows the build and **never crops what's already on the board** (`"camera": "beats"` keeps the old tight push-ins); hand glides on arcs, dwells, and has a size control (`handScale`) |
+| **Export audio** | MP4 audio = whatever the browser has | MP4 prefers **AAC** and says which codec it used (see [Export audio](#-export-audio-aac-vs-opus)) |
+
+**Try it:** import [`examples/how-fluoride-protects-teeth.v3.swapdraws.json`](examples/how-fluoride-protects-teeth.v3.swapdraws.json) (16:9, 43 s, Studio Whiteboard, voiceover, karaoke captions, insets, word-anchored timing) or the [9:16 version](examples/how-fluoride-protects-teeth.9x16.v3.swapdraws.json). Both are self-contained: pictures and voice are embedded, no keys, nothing to download.
+
+### 🔈 Export audio: AAC vs Opus
+MP4 export asks the browser for an **AAC** audio encoder first and falls back to **Opus**. Desktop **Chrome** and **Edge** ship AAC, so their MP4s are H.264 + AAC and play everywhere. Builds without proprietary codecs (open-source Chromium, Linux headless shells, some Linux distros) only have Opus, so their MP4s are H.264 + Opus: browsers and VLC play them, QuickTime and some editors don't. The export summary names the codecs you got; pick **WebM** or use desktop Chrome/Edge if you need AAC.
 
 ---
 
@@ -97,7 +123,7 @@ Scenes, 8 transitions, title & outro cards, and 4 ready-made templates.
 <td width="33%" valign="top">
 
 ### 🖼️ Any content
-Text in 9 fonts, ~30 smart shapes, 55+ icons, SVG import, photos sketched by edge detection, plus freehand drawing.
+Text in 19 fonts (incl. Hindi), ~30 smart shapes, 55+ icons, SVG import, photos sketched by edge detection, plus freehand drawing.
 
 </td>
 </tr>
@@ -164,7 +190,7 @@ Auto-saves to your browser. Nothing is ever uploaded.
 - Per-scene background override
 
 ### 🧩 Content layers
-- **Text**: 9 embedded hand-lettered & sans fonts (Caveat, Patrick Hand, Permanent Marker, Shadows Into Light, Kalam, Nunito, DM Sans, Merriweather, Space Mono), size, color, alignment, line-height, letter-spacing, bold/italic, **underline / squiggle / highlight accents** drawn live by the hand at the end
+- **Text**: 19 self-hosted fonts (handwriting, marker, chalk, clean sans, display, serif, mono, incl. Devanagari Kalam / Hind / Baloo 2), 7 text motions (stroke-by-stroke handwrite, write-on, word pop, word slide, slam-in, bar wipe, typewriter), size, color, alignment, line-height, letter-spacing, bold/italic, **underline / squiggle / highlight / highlighter-sweep accents** drawn live at the end
 - **Shapes**: ~30 smart shapes (arrows, banners, stars, speech bubbles, cycles, pyramids…) that the hand *actually traces* as a pen would
 - **Icon library**: 55+ built-in icons, colored and stroked however you like
 - **SVG import**: drop in any SVG; its *real vector paths* are traced by the pen in document order, preserving stroke colors & widths
@@ -254,17 +280,19 @@ Prefer code to clicks? SwapDraws imports **JSON storyboards**: hand-authored (or
 
 | type | key fields |
 |---|---|
-| `text` | `text`, `font` (9 embedded families), `size`, `color`, `bold`, `italic`, `align`, `lineH`, `spacing`, `underline` (`none`/`line`/`squiggle`/`highlight`) |
+| `text` | `text`, `font` (19 embedded families, see [v3 fields](#-v3-storyboard-fields)), `size`, `color`, `bold`, `weight`, `italic`, `align`, `lineH`, `spacing`, `underline` (`none`/`line`/`squiggle`/`highlight`/`sweep`), `hlColor`, `hlAlpha`, `role`, `accent` |
+| `title` | v3 macro → kicker + title + subtitle text layers: `kicker`, `title`, `subtitle`, `motion`, `accent`, `size`, `y` |
+| `annotate` | v3 marker mark aimed at an earlier layer: `kind` (`arrow`/`ring`/`underline`/`highlight`/`tick`/`cross`/`bracket`/`box`), `target`, `region` (see [docs/CAPTIONS_ANNOTATE.md](docs/CAPTIONS_ANNOTATE.md)) |
 | `icon` | `icon` (any library id, kebab-case ok), `color`, `sw`, `size` |
 | `shape` | `shape` (any library id, kebab-case ok), `color`, `fill`, `strokeWidth` |
 | `svg` | `src`: `data:image/svg+xml,…` or a URL; real paths are traced |
-| `image` | `src`: `data:` URL or image URL; sketch + color reveal |
+| `image` | `src`: `data:` URL or image URL; v3 style `pro` (outline, then colour-in); `frame: "circle"`/`"card"` + `frameColor` for an inset |
 | `drawing` | `strokes: [{pts:[x,y,…], color, width, alpha}]` in canvas px (or `normalized: true` for 0..1) |
 | `audio` | `src`: a **data-URL** (mp3/wav/ogg/m4a) or URL; `delay`, `duration` (default = clip length), `volume` (0–1), `loop`. Invisible on canvas; shows as a **🔊 timeline bar** (drag/resize it to re-time & trim). Doesn't shift the visual layer chain: without `delay` it starts with the scene |
 
-**Any layer** also accepts: `name`, `w`, `h`, `rot`, `opacity`, `flipX`, `flipY`, `hidden`, `delay`, `duration`, `style` (16 animation styles), `dir`, `easing`, `ink`, `strokeWidth`, `fillReveal`, `rainbow`, `jitter`, `sfx`, `hand` (`hand1…4`/`none`), `handRotate`, `algo`, `sensitivity`, `exit: {style, duration}`.
+**Any layer** also accepts: `name`, `w`, `h`, `rot`, `opacity`, `flipX`, `flipY`, `hidden`, `delay`, `at` (v3 word anchor), `duration`, `style` (22 animation styles), `dir`, `easing`, `ink`, `strokeWidth`, `fillReveal`, `rainbow`, `jitter`, `sfx`, `hand` (`hand1…4`/`none`), `handRotate`, `algo`, `sensitivity`, `exit: {style, duration}`.
 
-**Any scene** accepts: `name`, `background` (`white`/`black`/`chalk`/`blueprint`/`kraft`/`neon`/`grid`/`dots`/`ruled` or `{type, color}`), `hand` (scene default), `transition` (`fade`/`erase`/`zoom`/`wipe-*`/`slide-*`/`none`), `hold`, `camera.keys` (pan/zoom keyframes) or `autoCamera: true`.
+**Any scene** accepts: `name`, `preset`, `background` (`white`/`black`/`chalk`/`blueprint`/`kraft`/`neon`/`grid`/`dots`/`ruled` or `{type, color}`), `hand` (scene default), `transition` (`fade`/`erase`/`zoom`/`wipe-*`/`slide-*`/`pan-left`/`pan-up`/`whip`/`none`), `hold`, `until` + `pad`, `say`, `camera.keys` (pan/zoom keyframes), `camera: "beats"`, `autoCamera`, `maxZoom`, `drift`.
 
 </details>
 
@@ -275,6 +303,45 @@ Prefer code to clicks? SwapDraws imports **JSON storyboards**: hand-authored (or
 - Audio blobs persist in the app's asset store, and **project backups** (`.swapdraws.json`) embed them, so audio round-trips everywhere.
 
 `.swapdraws` project backups (from *Projects → ⬇ Download current as file*) import through the same button; the importer auto-detects which flavor it got.
+
+### 🧾 v3 storyboard fields
+
+Everything below is schema `"swapdraws": 3`. Older v1 / v1.1 files import unchanged. The full director prompt with every rule is [`AI-STORYBOARD-PROMPT.md`](AI-STORYBOARD-PROMPT.md); board looks are in [`docs/PRESETS.md`](docs/PRESETS.md), captions and marks in [`docs/CAPTIONS_ANNOTATE.md`](docs/CAPTIONS_ANNOTATE.md).
+
+| Field | Where | What it does |
+|---|---|---|
+| `preset` | top level / scene | board look: `studio-whiteboard`, `studio-blue`, `pro-whiteboard` (default), `chalkboard`, `blackboard`, `glassboard`, `notebook`, `blueprint`, `kraft`, `edu-made-fun` |
+| `font` | text | Patrick Hand, Caveat, Kalam\*, Architects Daughter, Shadows Into Light Two, Gochi Hand, Schoolbell, Permanent Marker, Cabin Sketch, Fredericka the Great, Inter, DM Sans, Nunito, Hind\*, Fredoka, Baloo 2\*, Bebas Neue, Merriweather, Space Mono (\* Devanagari) |
+| `style` | text | `handwrite` (stroke-by-stroke, default), `writeon`, `wordpop`, `wordslide`, `scalein`, `maskwipe`, `typewriter` |
+| `underline` | text | `line`, `squiggle`, `highlight`, `sweep` (highlighter behind the text; `hlColor`, `hlAlpha`) |
+| `role` / `accent` | text | `title` / `body` / `label` takes the preset's font; `accent: true` takes its marker colour |
+| `{"type": "title", …}` | layer | title macro: `kicker`, `title`, `subtitle`, `motion` (any text style), `accent` (`sweep`/`underline`/`none`) |
+| `titleCard` / `endCard` | top level | an extra first / last scene built from the same title treatment (`endCard: false` = none) |
+| `frame` | image | `circle` or `card` inset (+ `frameColor`), pops in |
+| `at` | layer | start when a caption word is spoken: `"plaque"` or `{ "word": "plaque", "n": 2, "offset": -0.1, "end": false }` |
+| `until` / `pad` | scene | hold the scene until that word ends (+ `pad` seconds, default 0.5) |
+| `captions` | top level | `{ "words": [{word, start, end}] }` or `{ "srt": "…" }`; `style`: `pro`, `sweep`, `lower`, `bold`, `classic`, `pill`, `marker`, `minimal` or an object |
+| `voice` | top level | Voice studio settings: `{ "provider": "cartesia", "voiceId", "model", "lang", "perScene", "captions" }`. **Never a key**: any `key`/`token`/`secret` field is ignored with a warning; you paste the key in the app and it stays in your browser |
+| `say` | scene | that scene's narration line; the Voice studio uses one paragraph per scene |
+| `voiceover` | top level | the finished narration as a data-URL (or URL) |
+| `transition` | scene | adds `erase` (board wipe), `pan-left`, `pan-up` (board pan), `whip` |
+| `camera` | scene | auto camera keeps everything drawn so far in frame; `"beats"` = tight per-beat push-ins; `maxZoom`, `drift`, or your own `camera.keys` |
+| `handScale` | top level | photo hand size 0.4–1.6 (v3 default 0.85) |
+
+```json
+{
+  "swapdraws": 3, "name": "Fluoride", "preset": "studio-whiteboard",
+  "voice": { "provider": "cartesia", "model": "sonic-latest", "lang": "en", "perScene": true },
+  "captions": { "words": [ { "word": "Fluoride", "start": 0.4, "end": 0.9 }, { "word": "repairs", "start": 0.9, "end": 1.4 }, { "word": "enamel.", "start": 1.4, "end": 2.0 } ] },
+  "scenes": [
+    { "name": "Repair", "say": "Fluoride repairs enamel.", "until": "enamel", "transition": "whip",
+      "layers": [
+        { "type": "title", "kicker": "Dental science", "title": "Fluoride", "accent": "sweep" },
+        { "type": "text", "text": "repairs enamel", "font": "Merriweather", "style": "wordpop", "y": 0.8, "size": 0.07, "at": "repairs" }
+      ] }
+  ]
+}
+```
 
 ---
 
@@ -329,7 +396,7 @@ swapdraws/
 - Photographic drawing hands `assets/hands/extra-*.png`: from Dr. Swapnil Agrawal's video-director-skill (MIT), see `assets/hands/LICENSE-extra-hands`.
 - `js/vendor/mp4-muxer.js`, `js/vendor/webm-muxer.js`: © Vanilagy, MIT (licence files alongside).
 - Hand photographs & the original concept: **[Inkplainer](https://inkplainer.pages.dev/)** by NadirWeb-App, Apache License 2.0 (see `assets/hands/LICENSE-inkplainer-assets`). SwapDraws is an independent, heavily extended re-implementation.
-- All fonts are licensed under the **SIL Open Font License 1.1**: Caveat, Patrick Hand, Permanent Marker, Shadows Into Light Two, Kalam, Nunito, DM Sans, Merriweather, Space Mono (Google Fonts).
+- Fonts (self-hosted in `assets/fonts`, licence texts in `assets/fonts/LICENSES`): **SIL Open Font License 1.1** for Architects Daughter, Baloo 2, Bebas Neue, Cabin Sketch, Caveat, DM Sans, Fredericka the Great, Fredoka, Gochi Hand, Hind, Inter, Kalam, Merriweather, Nunito, Patrick Hand, Shadows Into Light Two, Space Mono; **Apache License 2.0** for Permanent Marker and Schoolbell.
 - Everything else: MIT licensed, see [`LICENSE`](LICENSE). Have fun, make great videos!
 
 ## 🔒 Privacy

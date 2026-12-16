@@ -91,7 +91,7 @@ Default timing: about 0.6 s for a tick, cross or underline, 0.9–1.2 s for a ri
 SD.captions.load(wordsOrSrt, opts?)        // sets the default instance, returns it
 SD.captions.draw(ctx, t, W, H, style?)     // draws the default instance at time t (seconds)
 const cap = SD.captions.create(words, opts) // independent instance: cap.draw(...) / cap.chunks(W,H) / cap.duration() / cap.activeChunk(t,W,H)
-SD.captions.presets                         // classic | bold | pill | marker | minimal
+SD.captions.presets                         // classic | bold | pill | marker | minimal | v3: pro | sweep | lower
 SD.captions.resolveStyle(style, W, H)
 ```
 
@@ -136,3 +136,16 @@ Words are split into phrases at sentence ends and long pauses. Each phrase is cu
 `words` and `srt` are alternatives; take `words` first and fall back to `srt`. Times are **project-global** seconds, the same clock as `renderProjectFrame(project, t, ...)`.
 
 Engine side: when the project loads (or `captions` changes), call `SD.captions.load(c.words || c.srt, c.opts)`. At the end of `renderProjectFrame`, after scene transitions, add `if (c && c.enabled) { ctx.setTransform(1,0,0,1,0,0); SD.captions.draw(ctx, t, cw, ch, c.style); }`. Export uses the same function, so the preview matches the exported video exactly. Brand-friendly defaults for Edu Made Fun: `{preset:'bold', highlight:'#FFD94A'}` or `{preset:'pill', highlightBg:'#FFD94A', highlight:'#F0509A'}`.
+
+## 3. v3 additions
+
+- **Caption presets `pro`, `sweep`, `lower`** (single line, sentence case): `pro` = Fredoka on the board with the spoken
+  word boxed in red (Studio Whiteboard default); `sweep` = Baloo 2, white with a dark outline, red sweep on the spoken
+  word (Studio Blue default); `lower` = Inter on a dark lower-third bar. Pick one with `"captions": { "style": "sweep" }`.
+- **Word anchors** use the same caption words: a layer's `"at": "plaque"` (or `{ "word", "n", "offset", "end" }`) starts
+  it when that word is spoken; a scene's `"until": "plaque"` (+ `"pad"`) holds the scene until the word ends. Words are
+  matched from the scene's own start onward, case- and punctuation-insensitive, by prefix. A word that is not found
+  leaves the layer on its `delay` and adds an import warning.
+- **Annotate `at`**: on `tick` / `check` / `cross`, `"at": "right" | "center" | "left"` is still placement, not a word anchor.
+- **Annotate `style`** (`straight` / `squiggle` / `double` on underlines) is the mark's own look; it is not a reveal style.
+

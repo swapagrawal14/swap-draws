@@ -873,12 +873,15 @@
     const end = sceneDuration(project, scene);
     const fit = (b) => {
       const bw = Math.max(40, b.box[2] - b.box[0]), bh = Math.max(40, b.box[3] - b.box[1]);
-      const z = U.clamp(Math.min(cw / (bw * 1.55), ch / (bh * 1.55)), 1, maxZ);
+      const z = U.clamp(Math.min(cw / (bw * 1.35), ch / (bh * (1.35 + bias * 2))), 1, maxZ);
       return { x: U.clamp((b.box[0] + b.box[2]) / 2 / cw, 0, 1), y: U.clamp((b.box[1] + b.box[3]) / 2 / ch + bias / z, 0, 1), zoom: z };
     };
     let lastT = 0, cur = keys[0];
+    let seen = null; // v3: the camera follows the build and never crops what is already on the board
     beats.forEach((b, i) => {
-      const f = fit(b);
+      const u = seen ? [Math.min(seen[0], b.box[0]), Math.min(seen[1], b.box[1]), Math.max(seen[2], b.box[2]), Math.max(seen[3], b.box[3])] : b.box.slice();
+      seen = u;
+      const f = opts.cropOk ? fit(b) : fit({ box: u });
       const arrive = Math.max(lastT + 0.9, b.t0 + 0.35, i === 0 ? 0.9 : 0);
       const leave = Math.max(lastT + 0.05, arrive - 1.1);
       if (leave > lastT + 0.05) keys.push({ t: leave, x: cur.x, y: cur.y, zoom: cur.zoom });

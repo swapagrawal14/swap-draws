@@ -116,7 +116,7 @@
       if (o.hidden || o.visible === false) l.visible = false;
       l.start = num(o.delay) ? Math.max(0, o.delay) : (num(o.start) ? Math.max(0, o.start) : 0);
       if (num(o.duration)) l.duration = U.clamp(o.duration, 0.1, 600);
-      if (o.style != null) { if (STYLES.includes(o.style)) a.style = o.style; else warn.push(`layer ${idx}: unknown style "${o.style}" → draw`); }
+      if (o.style != null && l.type !== 'annotate') { if (STYLES.includes(o.style)) a.style = o.style; else warn.push(`layer ${idx}: unknown style "${o.style}" → draw`); } // annotate: style is the mark's own look (squiggle…)
       if (o.dir != null && DIRS.includes(o.dir)) a.dir = o.dir;
       if (o.easing != null && EASES.includes(o.easing)) a.easing = o.easing;
       const ink = o.ink || o.color;
@@ -340,6 +340,20 @@
       return l;
     };
 
+    // v3 voice block: Cartesia settings for the in-app Voice studio. Never an API key: keys live only in the browser.
+    let VOICE = null;
+    if (V3 && spec.voice && typeof spec.voice === 'object') {
+      const v = spec.voice;
+      if (Object.keys(v).some((k) => /key|token|secret/i.test(k))) warn.push('voice: API keys are never read from a script (paste the key in the Voice studio instead) — ignored');
+      VOICE = { provider: 'cartesia' };
+      if (typeof v.voiceId === 'string' || typeof v.voice === 'string') VOICE.voiceId = String(v.voiceId || v.voice).trim().slice(0, 80);
+      if (typeof v.model === 'string') VOICE.model = v.model.trim().slice(0, 40);
+      if (typeof v.lang === 'string' || typeof v.language === 'string') VOICE.lang = String(v.lang || v.language).trim().slice(0, 8);
+      if (v.perScene != null) VOICE.perScene = !!v.perScene;
+      if (v.captions != null) VOICE.captions = !!v.captions;
+      if (Array.isArray(v.script)) VOICE.script = v.script.map((x) => (typeof x === 'string' ? x : ''));
+      else if (typeof v.script === 'string') VOICE.script = v.script.split(/\n\s*\n/);
+    }
     // captions words first: scenes can anchor layers to spoken words
     let WORDS = [];
     if (spec.captions && SD.captions) { try { const c0 = spec.captions; WORDS = SD.captions.normalize(Array.isArray(c0) ? c0 : (typeof c0 === 'string' ? c0 : (c0.words || c0.srt || []))); } catch (e) { WORDS = []; } }
@@ -371,6 +385,9 @@
       if (tr && tr.type) scene.transition.type = TRANSITIONS.includes(tr.type) ? tr.type : (warn.push(`scene ${si + 1}: unknown transition "${tr.type}" → fade`), 'fade');
       if (tr && num(tr.duration)) scene.transition.duration = U.clamp(tr.duration, 0.1, 5);
       if (num(ss.hold)) scene.holdAfter = U.clamp(ss.hold, 0, 15);
+      // v3 voice block: per-scene narration ("say") pre-fills the Voice studio, one paragraph per scene
+      const say = ss.say != null ? ss.say : (ss.narration != null ? ss.narration : (VOICE && VOICE.script ? VOICE.script[si] : null));
+      if (typeof say === 'string' && say.trim()) scene.notes = say.replace(/\s+/g, ' ').trim().slice(0, 4000);
       if (ss.camera && Array.isArray(ss.camera.keys)) {
         scene.camera.enabled = ss.camera.enabled !== false && ss.camera.keys.length >= 1;
         scene.camera.keys = ss.camera.keys.filter((k) => num(k.t)).map((k) => ({ t: U.clamp(k.t, 0, 3600), x: num(k.x) ? k.x : 0.5, y: num(k.y) ? k.y : 0.5, zoom: num(k.zoom) ? U.clamp(k.zoom, 0.4, 4) : 1 }));
@@ -397,7 +414,9 @@
       let cursor = 0;
       for (let li = 0; li < layers.length; li++) {
         let o = layers[li] || {};
-        if (o.at != null) { const ta = anchor(o.at); if (ta != null) o = { ...o, delay: Math.round(ta * 100) / 100 }; }
+        // tick/check/cross use "at": "right" | "center" for placement; anything else is a word anchor
+        const placeAt = (o.type === 'annotate' || o.type === 'mark') && ['right', 'center', 'left'].includes(o.at);
+        if (o.at != null && !placeAt) { const ta = anchor(o.at); if (ta != null) o = { ...o, delay: Math.round(ta * 100) / 100 }; }
         let l = null;
         const type = o.type || (o.text != null ? 'text' : null);
         if (type === 'text') l = buildText(o, `${si + 1}.${li + 1}`);
@@ -412,7 +431,7 @@
         if (!l) continue;
         mkCommon(l, o, `${si + 1}.${li + 1}`);
         if (!l._jsonNoRepos) place(l, o);
-        if (l.type === 'annotate') { l.anim.fillReveal = false; if (!o.easing) l.anim.easing = 'easeOut'; if (!o.style) l.anim.style = 'draw'; }
+        if (l.type === 'annotate') { l.anim.fillReveal = false; if (!o.easing) l.anim.easing = 'easeOut'; l.anim.style = STYLES.includes(o.style) ? o.style : 'draw'; }
         delete l._jsonNoRepos;
         // sequencing: unless a delay was authored, chain layers in order.
         // audio underlays start with the scene and never shift the visual chain.
@@ -428,7 +447,7 @@
       }
       const wantAuto = ss.autoCamera === true || (V3 && ss.autoCamera !== false && !(ss.camera && Array.isArray(ss.camera.keys)));
       if (wantAuto && scene.layers.length) {
-        scene.camera = { enabled: true, auto: true, keys: E.autoCamera(p, scene, { maxZoom: num(ss.maxZoom) ? U.clamp(ss.maxZoom, 1, 3) : undefined, captionBias: spec.captions ? 0.07 : 0 }) };
+        scene.camera = { enabled: true, auto: true, keys: E.autoCamera(p, scene, { maxZoom: num(ss.maxZoom) ? U.clamp(ss.maxZoom, 1, 3) : undefined, captionBias: spec.captions ? 0.07 : 0, cropOk: ss.camera === 'beats' }) };
       }
       if (V3) scene.camera.drift = ss.drift === false ? 0 : (num(ss.drift) ? U.clamp(ss.drift, 0, 3) : 1);
       p.scenes.push(scene);
@@ -474,6 +493,7 @@
     S.project.preset = PR0 ? PR0.id : null;
     S.project.handScale = num(spec.handScale) ? U.clamp(spec.handScale, 0.4, 1.6) : (V3 ? 0.85 : 1);
     S.project.schema = V3 ? 3 : 1;
+    S.project.voice = VOICE ? (({ script, ...rest }) => rest)(VOICE) : null;
     S.project.name = name;
     S.project.activeSceneIdx = 0;
     S.project._cv++;
@@ -545,6 +565,7 @@
       swapdraws: 3, name: p.name, preset: p.preset || undefined, handScale: p.handScale || undefined,
       captions: p.captions ? { words: p.captions.words || undefined, srt: p.captions.srt || undefined, style: p.captions.style, opts: p.captions.opts, enabled: p.captions.enabled } : undefined,
       canvas: { aspect: p.canvas.aspect === 'custom' ? '16:9' : p.canvas.aspect, resolution: p.canvas.res },
+      voice: p.voice || undefined,
       voiceover: p.voiceover ? {
         src: audioSrc(p.voiceover.assetId),
         volume: p.voiceover.volume, start: p.voiceover.start || undefined,
@@ -553,6 +574,7 @@
       scenes: p.scenes.map((s) => ({
         name: s.name, background: { type: s.background.type, color: s.background.type === 'color' ? s.background.color : undefined, texture: s.background.texture || undefined, vignette: s.background.vignette || undefined, light: s.background.light || undefined },
         transition: { type: s.transition.type, duration: s.transition.duration }, hold: s.holdAfter,
+        say: s.notes || undefined,
         hand: s.defaultHand, preset: s.preset || undefined,
         camera: s.camera && s.camera.enabled ? { enabled: true, keys: s.camera.keys } : undefined,
         autoCamera: false, drift: s.camera && s.camera.drift ? s.camera.drift : false,
